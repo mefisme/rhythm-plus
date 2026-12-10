@@ -8,6 +8,7 @@ for the Circuit Rhythm 5706; stock facts in remix/tools/midithru.py and usbmerge
   * Merge: every DIN In message also goes out of the Thru jack, with the unit's own MIDI.  Filter: the DIN In messages, but channel
     messages on a channel the unit listens on, and none of the unit's own.
   * Advanced Setup pad 23: USB merge (bit 28): the DIN In also goes to USB.
+  * Advanced Setup pad 24 (RH_MM16, bit 29): channel 16 from the DIN In is for the next unit: the unit drops it, and Filter passes it.
   * Clock rule: with Clock Tx on, the DIN In's clock and transport (F8, FA-FC) go neither to the Thru jack in Merge nor to USB: the
     unit sends its own.  With Clock Tx off they pass.  Filter always passes them (the unit's own clock is not sent there).
   * The settings are saved when bits 20-31 of parameter 2 change, with the transport stopped (the stock saves only on bits 0-19).
@@ -15,6 +16,7 @@ SysEx from the DIN In is not copied.
 """
 from __future__ import annotations
 
+import os
 import struct
 import sys
 from pathlib import Path
@@ -30,6 +32,7 @@ SETUP_VT, SETUP_MODE = 0x08067C74, 9  # the Setup view's vtable (slot 0 = its pa
 SAVER, SAVER_VT, SAVE, O_STORE = 0x2003CD88, 0x08068F6C, 0x080356D0, 0xB0   # the device settings' saver (remix/tools/setsave.py)
 TX, O_TXF, CLOCK_TX = 0x200126B0, 0x18, 0x08    # the transmitter: [+ 0x18] bit 3 = Clock Tx
 USB, USB_BIT, PAD = 0, 1 << 28, 22               # USB merge: the out port, its bit of parameter 2, Advanced Setup pad 23
+CH16_BIT, PAD16 = 1 << 29, 23                    # channel 16 passed on: its bit of parameter 2, Advanced Setup pad 24
 COL_ON, COL_DIM = 0x1E, 0x1F                     # green, dim green
 
 RAM = 0x3AE8                          # ITCM, 8 B: the last bits 20-31 seen, + 4 KNOWN once taken (free with NO_A3, above the guard 0x3AE0)
@@ -82,7 +85,7 @@ def p2bit(E, imm32, bit):
     E(raw, h(0x4008))                                                     # ands r0, r1
 
 
-def arm_code(base, L, prev):
+def arm_code(base, L, prev, ch16=False):
     a = Asm(base)
     E = a.emit
 
@@ -103,6 +106,7 @@ def arm_code(base, L, prev):
         E(ldr_imm, rd, 0, 0)
 
     # ---- c_mmin (queue, port, bytes) in place of the post of a short input message: the copies, then the post
+    D = "mi_d" if ch16 else "mi_go"
     a.label("c_mmin")
     E(push_list, [0, 1, 2, 4, 5, 6], lr=True)
     E(cmp_imm, 1, M.DIN_IN)
@@ -137,13 +141,13 @@ def arm_code(base, L, prev):
     E(raw, h(0x4798))                                                     # blx r3: its send
     a.label("mi_t")                                                       # the Thru jack
     E(lsls_imm, 0, 5, 15)
-    E(b_cond, "mi_go", "pl")                                              # bit 16 clear: the hardware thru
+    E(b_cond, D, "pl")                                                    # bit 16 clear: the hardware thru
     E(cmp_imm, 5, 0)
     E(b_cond, "mi_f", "lt")                                               # bit 31: Filter
     E(lsls_imm, 0, 5, 1)
-    E(b_cond, "mi_go", "pl")                                              # bit 30 clear: Out 2
+    E(b_cond, D, "pl")                                                    # bit 30 clear: Out 2
     E(cmp_imm, 6, 0)                                                      # Merge
-    E(b_cond, "mi_go", "ne")
+    E(b_cond, D, "ne")
     E(b, "mi_fw")
     a.label("mi_f")                                                       # Filter: a channel message on a listened channel stays
     E(ldrb_imm, 0, 4, 0)
@@ -153,13 +157,20 @@ def arm_code(base, L, prev):
     E(b_cond, "mi_fw", "hs")
     E(movs_imm, 1, 0x0F)
     E(ands_reg, 0, 1)                                                     # r0 = its channel
+    if ch16:
+        E(cmp_imm, 0, 15)
+        E(b_cond, "mi_fl", "ne")
+        imm32(1, CH16_BIT)
+        E(raw, h(0x4200 | 1 << 3 | 5))                                    # tst r5, r1
+        E(b_cond, "mi_fw", "ne")                                          # pad 24 on: channel 16 passes
+        a.label("mi_fl")
     imm32(5, M.RECV_PTR)
     E(ldr_imm, 5, 5, 0)                                                   # r5 = the receiver
     E(movs_imm, 2, M.O_TABLE)
     a.label("mi_lp")
     E(ldrb_reg, 1, 5, 2)
     E(cmp_reg, 1, 0)
-    E(b_cond, "mi_go", "eq")
+    E(b_cond, D, "eq")
     E(adds_imm8, 2, 1)
     E(cmp_imm, 2, M.O_TABLE + M.N_TABLE)
     E(b_cond, "mi_lp", "lo")
@@ -167,6 +178,22 @@ def arm_code(base, L, prev):
     port(0, M.PORT2)
     E(mov_reg, 1, 4)
     E(bl, M.PORT_SEND)
+    if ch16:
+        a.label("mi_d")                                                   # pad 24 on: channel 16 from the DIN In is not posted
+        p2(5)
+        imm32(1, CH16_BIT)
+        E(raw, h(0x4200 | 1 << 3 | 5))                                    # tst r5, r1
+        E(b_cond, "mi_go", "eq")
+        E(ldrb_imm, 0, 4, 0)
+        E(cmp_imm, 0, 0x80)
+        E(b_cond, "mi_go", "lo")
+        E(cmp_imm, 0, 0xF0)
+        E(b_cond, "mi_go", "hs")
+        E(movs_imm, 1, 0x0F)
+        E(ands_reg, 0, 1)
+        E(cmp_imm, 0, 15)
+        E(b_cond, "mi_go", "ne")
+        E(pop_list, [0, 1, 2, 4, 5, 6], pc=True)
     a.label("mi_go")
     E(raw, popw([0, 1, 2, 4, 5, 6], lr=True))
     E(b_w, prev["post"])
@@ -240,6 +267,9 @@ def arm_code(base, L, prev):
 
     # ---- c_mmpad (the Setup view's slot 0: view, pad, velocity): Advanced Setup pad 23 = USB merge on / off
     a.label("c_mmpad")
+    if ch16:
+        E(cmp_imm, 1, PAD16)
+        E(b_cond, "up_6", "eq")
     E(cmp_imm, 1, PAD)
     E(b_cond, "up_s", "ne")
     E(push_list, [0, 1, 2, 3, 4, 5], lr=True)
@@ -252,6 +282,14 @@ def arm_code(base, L, prev):
     E(raw, popw([0, 1, 2, 3, 4, 5], lr=True))
     a.label("up_s")
     E(b_w, prev["pad"])
+    if ch16:
+        a.label("up_6")                                                   # Advanced Setup pad 24: channel 16 passed on, on / off
+        E(push_list, [0, 1, 2, 3, 4, 5], lr=True)
+        E(ldrb_w, 3, 0, 0x24)
+        E(cmp_imm, 3, 0)
+        E(b_cond, "up_p", "eq")
+        toggle(E, imm32, CH16_BIT)
+        E(pop_list, [0, 1, 2, 3, 4, 5], pc=True)
 
     # ---- c_mmled (the LED task's calls: ctrl, frame): the chain, pad 23's LED in Advanced Setup, then the save of bits 20-31
     a.label("c_mmled")
@@ -266,6 +304,14 @@ def arm_code(base, L, prev):
     E(movs_imm, 1, COL_ON)
     a.label("ml_w")
     E(strh_imm, 1, 5, 2 * PAD)
+    if ch16:
+        p2bit(E, imm32, CH16_BIT)
+        E(movs_imm, 1, COL_DIM)
+        E(cmp_imm, 0, 0)
+        E(b_cond, "ml_6", "eq")
+        E(movs_imm, 1, COL_ON)
+        a.label("ml_6")
+        E(strh_imm, 1, 5, 2 * PAD16)
     a.label("ml_s")
     E(bl, L["c_ciok"])
     E(cmp_imm, 0, 0)
@@ -319,7 +365,8 @@ def install(img, report, base_addr):
     prev = dict(post=rhbuild.bl_target(img, M.POST_CALL), pad=u(SETUP_VT) & ~1, ledtask=rhbuild.bl_target(img, CI.LED_CALLS[0]))
     assert prev["post"] == M.POST, "the DIN In's post is already hooked"
     assert all(rhbuild.bl_target(img, c) == prev["ledtask"] for c in CI.LED_CALLS)
-    code, labels = arm_code(base_addr, L, prev)
+    ch16 = os.environ.get("RH_MM16") == "1"
+    code, labels = arm_code(base_addr, L, prev, ch16)
     if base_addr - BASE < len(img):         # in a free gap of the image (hole): it must be blank
         o = base_addr - BASE
         assert all(b == 0xFF for b in img[o:o + len(code)])
@@ -338,7 +385,7 @@ def install(img, report, base_addr):
     rhbuild.patch_word(img, SETUP_VT, prev["pad"] | 1, labels["c_mmpad"] | 1)
     for c in CI.LED_CALLS:
         rhbuild.patch(img, c, f"bl #{prev['ledtask']:#x}", bl(c, labels["c_mmled"]))
-    report["midimerge"] = dict(base=hex(base_addr), bytes=len(code), ram=hex(RAM), usb_pad=PAD + 1,
+    report["midimerge"] = dict(base=hex(base_addr), bytes=len(code), ram=hex(RAM), usb_pad=PAD + 1, **({"ch16_pad": PAD16 + 1} if ch16 else {}),
                                clock_rule="Clock Tx on: DIN In clock and transport not copied to the Thru jack in Merge or to USB",
                                prev={k: hex(v) for k, v in prev.items()},
                                labels={k: hex(v) for k, v in labels.items() if k.startswith("c_")})

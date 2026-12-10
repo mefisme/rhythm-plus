@@ -84,7 +84,7 @@ def main():
     ports = u32(u32(M.ROUTER_PTR) + 0x14)
     usb, port2 = u32(ports + 4 * MM.USB), u32(ports + 4 * M.PORT2)
     check("the router has a USB port and port 2", usb != 0 and port2 != 0, f"{usb:#x} {port2:#x}")
-    base_p2 = u32(p2_at) & ~(M.B16 | M.B30 | M.B31 | MM.USB_BIT)
+    base_p2 = u32(p2_at) & ~(M.B16 | M.B30 | M.B31 | MM.USB_BIT | MM.CH16_BIT)
     msg = 0x20000400
 
     def clock_tx(on):
@@ -125,6 +125,19 @@ def main():
     clock_tx(False)
     check("Merge, Clock Tx off: the clock passes", din(MERGE, [0xF8])[0] == [port2])
     check("USB merge, Clock Tx off: the clock passes", din(MM.USB_BIT | THRU, [0xFA])[0] == [usb])
+    if mm.get("ch16_pad"):                               # A337: Advanced Setup pad 24, channel 16 from the DIN In for the next unit
+        C16 = MM.CH16_BIT
+        check("pad 24 off, Filter: channel 16 stays, posted" if 15 in listened else "pad 24 off, Filter: channel 16 (not heard) passes, posted",
+              din(FILTER, note(15)) == ([] if 15 in listened else [port2], [M.DIN_IN]), din(FILTER, note(15)))
+        check("pad 24 on, Filter: channel 16 to port 2, not posted", din(C16 | FILTER, note(15)) == ([port2], []), din(C16 | FILTER, note(15)))
+        check("pad 24 on, Filter: a CC on channel 16 too", din(C16 | FILTER, [0xBF, 74, 10]) == ([port2], []))
+        check("pad 24 on, Merge: channel 16 to port 2, not posted", din(C16 | MERGE, note(15)) == ([port2], []))
+        check("pad 24 on, Thru: channel 16 not posted (the hardware thru copies it)", din(C16 | THRU, note(15)) == ([], []))
+        check("pad 24 on, Out 2: channel 16 not posted", din(C16 | OUT2, note(15)) == ([], []))
+        check("pad 24 on, USB merge: channel 16 still to USB", din(C16 | MM.USB_BIT | THRU, note(15)) == ([usb], []))
+        check("pad 24 on, Filter: a heard channel stays and is posted", din(C16 | FILTER, note(heard)) == ([], [M.DIN_IN]) if heard != 15 else True)
+        check("pad 24 on, Filter: the clock passes and is posted", din(C16 | FILTER, [0xF8]) == ([port2], [M.DIN_IN]))
+        check("pad 24 on: channel 16 from USB is posted", din(C16 | FILTER, note(15), port=0) == ([], [0]))
     clock_tx(True)
 
     def own(mode_bits, port):
@@ -181,6 +194,16 @@ def main():
     u.mem_write(view + 0x24, b"\0")
     call(u, lab["c_mmpad"], view, MM.PAD, 100)
     check("other pads, and pad 23 outside Advanced Setup, go to the stock", pads == [5, MM.PAD] and not u32(staged) & MM.USB_BIT)
+    if mm.get("ch16_pad"):
+        pads.clear(); commits.clear(); w32(staged, base_p2)
+        u.mem_write(view + 0x24, b"\1")
+        call(u, lab["c_mmpad"], view, MM.PAD16, 100)
+        check("Advanced Setup pad 24: channel 16 passed on, committed", u32(staged) & MM.CH16_BIT and commits == [M.SETTINGS] and not pads)
+        call(u, lab["c_mmpad"], view, MM.PAD16, 100)
+        check("pad 24 again: off", not u32(staged) & MM.CH16_BIT and len(commits) == 2)
+        u.mem_write(view + 0x24, b"\0")
+        call(u, lab["c_mmpad"], view, MM.PAD16, 100)
+        check("pad 24 outside Advanced Setup goes to the stock", pads == [MM.PAD16] and not u32(staged) & MM.CH16_BIT)
 
     w32(MM.SAVER, MM.SAVER_VT)
     w32(MM.SAVER + MM.O_STORE, M.SETTINGS)

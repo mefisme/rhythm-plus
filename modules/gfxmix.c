@@ -1405,8 +1405,8 @@ static void scrub_audio(void)
 #define CUE_MAGIC 0x4356u
 struct cue_ram {
     u16 magic, mark; u8 pend, free, bar, hpad, del, tsel, sstep, spage; u32 plen; u32 jto, dist, lq, last, bart, pass;   /* c_gx_trackat's pattern pass: plen its length, pass its start (pulses); lq a held cue's loop */
-    u8 spad, nodel, ppad, pad_;             /* the held step pad + 1; this cue hold never deletes; the playhead's pad, 0xFF off the page */
-    u8 lat, own, stap, lpad_;               /* latched; Shift + Play pressed while latched; Shift pressed alone while latched */
+    u8 spad, nodel, ppad, tpk;              /* the held step pad + 1; this cue hold never deletes; the playhead's pad, 0xFF off the page; TPK_DOWN | the held track, | TPK_SHOWN */
+    u8 lat, own, stap, lock;                /* latched; Shift + Play pressed while latched; Shift pressed alone while latched; hpad's loop locked: 1 its pad down, 2 let go */
     u32 stt;                                /* when Shift went down while latched */
     signed char k2r, k1r, ksr, klr;         /* clicks not yet a step: K3 (scanner), K1, K2 (K1's speed), K4 */
     u32 bat;                                /* the waiting jump's boundary: the song pulse it replaces */
@@ -1414,9 +1414,21 @@ struct cue_ram {
     u8 ptap, stk;                           /* ptap: the scanner's own step pressed (a punch-in on a tap); stk: Shift was on with no Shift button held when the latch began (sticky Shift) */
     u8 hide, bid, lp, arm;                  /* arm: 1 Shift + Play down, not yet latched; 2 latched, Play still down */
     u32 bt;                                 /* when it went down */
+#if CUE_SAVELOOP
+    u8 carm, sv;                            /* sv: a cue saved while playing, its pad still down: its index + 1 */
+    u16 svt;                                /* when it was saved (ms, low 16 bits) */
+#elif CUE_ARM
+    u8 carm, arm_[3];                       /* stopped, a cue tapped: its index + 1, the next plain Play starts from the playhead */
+#endif
 };
 #define PEEK_MS 333                         /* a button held this long shows its view, then the scrub again */
+#define SAVE_HOLD_MS 250                    /* a cue saved while playing and held this long loops as a held saved cue */
+#define TPK_DOWN 8
+#define TPK_SHOWN 16
 #define ID_REC 16
+#define ID_DUP 24
+#define DUP_EATEN (0x80 | ID_DUP)            /* bid: a Shift + Duplicate press the scrub kept */
+#define OWN_ARMED 2                         /* own: Play started from an armed cue; its release is ours */
 #define LATCHED() (CR->magic == CUE_MAGIC && CR->lat && S->scr)
 static void latch_off(u32 sh);
 #define CR ((struct cue_ram *)CUE_RAM)          /* ITCM, the UI task's own; random after a cold start until cue_init */
@@ -1454,12 +1466,23 @@ __attribute__((noinline)) static u32 k1_clicks(const volatile u8 *b)   /* K1's c
 }
 #define O_LAUNCH 21                         /* the jump's timing, 0-7 (L_PULSES); the pads set it */
 #define O_LOOP 22                           /* a held cue's loop length, 1-7 (L_PULSES); K4 sets it */
+#if CUE_HOLD333
+#define HOLD_MS 333                         /* Shift + Play held this long: the latch (the stock's hold, as Shift + Duplicate's) */
+#else
 #define HOLD_MS 500                         /* Shift + Play held this long: the latch */
+#endif
 #define KNOB_CLICKS 4                       /* K2 and K4: clicks for each setting */
 #define SPEED_RGB 0x0040FFu
 #define LOOP_RGB 0xA000FFu
+#if CUE_PAT
+#define IX_PAT 7                            /* pad 24: one pass of the selected track's pattern */
+#define IX_DEF 5                            /* 1 bar */
+static const u8 L_PULSES[8] = {0, 6, 12, 24, 48, 96, 192, 96};  /* at once, 1/16, 1/8, 1/4, 1/2, 1 bar, 2 bars, the pattern (1 bar where none is found) */
+#else
+#define IX_DEF 6
 static const u8 L_PULSES[8] = {0, 3, 6, 12, 24, 48, 96, 192};   /* at once, 1/32, 1/16, 1/8, 1/4, 1/2, 1 bar, 2 bars */
-__attribute__((noinline)) static u32 launch_ix(const volatile u8 *b) { u32 v = b ? b[O_LAUNCH] : 6; return v < 8 ? v : 6; }
+#endif
+__attribute__((noinline)) static u32 launch_ix(const volatile u8 *b) { u32 v = b ? b[O_LAUNCH] : IX_DEF; return v < 8 ? v : IX_DEF; }
 #if CUE_ONE
 #define loop_ix launch_ix                   /* one timing: the jump and a held cue's loop */
 #else
@@ -1514,6 +1537,10 @@ static void scrub(s32 d)                    /* K1 in the scrub: the song positio
         return;
     u32 len = song_len() / PULSES;
     u32 cur = (S->sedge ? S->spos : *(volatile u32 *)PARAM_GET(st, 0)) / PULSES;
+#if CUE_K1CLK
+    if (CR->magic == CUE_MAGIC && CR->pend == 3)
+        cur = CR->jto / PULSES;             /* a move still waits for its pulse */
+#endif
     s32 n = (s32)(len ? cur % len : cur) + d;
     u32 at = n < 0 ? 0u : len && (u32)n >= len ? len - 1u : (u32)n;
     u32 edge = !at || (len && at == len - 1u);
@@ -1527,8 +1554,16 @@ static void scrub(s32 d)                    /* K1 in the scrub: the song positio
     }
     S->sedge = (u8)(edge && (running || S->sresume));
     S->spos = at * PULSES;
-    ((void (*)(u32, u32))FN(LOCATE))(ENG, S->spos);
-    chase();
+#if CUE_K1CLK
+    if (running && CR->magic == CUE_MAGIC && CR->pend != 1) {
+        CR->jto = S->spos;                  /* playing: c_gx_enl moves it on the next pulse, on the clock */
+        CR->pend = 3;
+    } else
+#endif
+    {
+        ((void (*)(u32, u32))FN(LOCATE))(ENG, S->spos);
+        chase();
+    }
     if (!running && in_ram(clk) && R32(clk)) {
         ((void (*)(u32, u32))FN(R32(R32(clk))))(clk, at % 32);
         S->spend = 1;
@@ -1613,9 +1648,13 @@ u32 c_gx_trackat(u32 t, u32 s)
     return 0;
 }
 #if CUE_BAR
-__attribute__((noinline)) static u32 cue_q(u32 ix, u32 step)   /* the timing in pulses; 1 and 2 bars: passes of the selected track's pattern there */
+__attribute__((noinline)) static u32 cue_q(u32 ix, u32 step)   /* the timing in pulses; a pattern timing: passes of the selected track's pattern there */
 {
+#if CUE_PAT
+    return ix == IX_PAT && c_gx_trackat(sel_track(), step) ? CR->plen : L_PULSES[ix];
+#else
     return ix >= 6 && c_gx_trackat(sel_track(), step) ? CR->plen * (ix - 5) : L_PULSES[ix];
+#endif
 }
 #endif
 __attribute__((noinline)) static void cue_go(u32 to)                  /* to: a song step */
@@ -1635,6 +1674,13 @@ __attribute__((noinline)) static void cue_go(u32 to)                  /* to: a s
         return;
     }
     u32 q = L_PULSES[launch_ix(b)], st = R32(ENG + ENG_POS);
+#if CUE_CLOCK
+    if (!q && len && built(st) && built(tr)) {
+        CR->jto = to * PULSES;              /* at once: c_gx_enl jumps on the next pulse */
+        CR->pend = 3;
+        return;
+    }
+#endif
     if (!q || !len || !built(st) || !built(tr)) {
         ((void (*)(u32, u32))FN(LOCATE))(ENG, to * PULSES);
         chase();
@@ -1653,8 +1699,13 @@ __attribute__((noinline)) static void cue_go(u32 to)                  /* to: a s
     CR->jto = to * PULSES;
 #if CUE_BAR
     u32 ix = launch_ix(b), a = c_gx_trackat(sel_track(), pos / PULSES), rel = a ? pos - CR->pass : pos, nb;   /* the grid starts with the pattern pass */
+#if CUE_PAT
+    if (a && ix == IX_PAT)
+        q = CR->plen;
+#else
     if (a && ix >= 6)
         q = CR->plen * (ix - 5);
+#endif
     nb = (rel / q + 1) * q;
     if (a && q < CR->plen && nb > CR->plen)
         nb = CR->plen;                      /* a shorter pattern: its end is a boundary */
@@ -1706,6 +1757,41 @@ __attribute__((noinline)) static void cue_tick(void)                  /* each LE
         CR->lat = 1;
         CR->stap = CR->own = 0;
     }
+#if CUE_TPEEK
+    if (CR->tpk) {
+        u32 down = held() >> (CR->tpk & 7) & 1;
+        if (!down && CR->tpk & TPK_SHOWN)
+            S->scr = 1;                     /* let go: the scrub again */
+        if (!down)
+            CR->tpk = 0;
+        else if (!(CR->tpk & TPK_SHOWN) && S->scr && R32(HAL_TICK) - CR->bt >= PEEK_MS) {
+            CR->tpk |= TPK_SHOWN;           /* held: the track's view and knobs until it is let go */
+            S->scr = 0;
+            scrub_audio_end();
+        }
+    }
+#endif
+#if CUE_ARM
+    if (CR->carm && (CR->carm > NCUES || running() || !S->spend
+                     || S->spos != in_song((s32)cue_get(pk_blk(CUE_OFF, 'C', CUE_LEN), CR->carm - 1u)) * PULSES))
+        CR->carm = 0;
+#endif
+#if CUE_SAVELOOP
+    if (CR->sv && (u16)(R32(HAL_TICK) - CR->svt) >= SAVE_HOLD_MS) {
+        u32 i = CR->sv - 1u;
+        CR->sv = 0;
+        if (running() && CR->lat) {         /* as a press on the saved cue: its jump on the timing, then the loop while held */
+            CR->lock = 0;
+            CR->hpad = (u8)(i + 1);
+            cue_go(in_song((s32)cue_get(cue_blk(), i)));
+            CR->nodel = CR->pend == 1;
+        }
+    }
+#endif
+#if CUE_LOCK
+    if (CR->lock && !CR->pend)
+        CR->lock = CR->hpad = 0;            /* the loop ended (stopped, at once, the song moved): the lock with it */
+#endif
     if (!CR->pend)
         return;
     if (CR->lp && !CR->hpad) {
@@ -1729,6 +1815,24 @@ u32 c_gx_enl(u32 eng, u32 st, u32 fl)
     if (eng == ENG && CR->magic == CUE_MAGIC && CR->pend && in_ram(clk) && st == ((u32 (*)(u32))R32(R32(clk) + 0x14))(clk)
         && len && built(ps) && running() && !R32(ENG + ENG_WAIT)) {
         u32 pos = *(volatile u32 *)PARAM_GET(ps, 0), next = (R8(ENG + ENG_HELD) ? pos : pos + 1) % len, was = CR->pend, to = CR->jto;
+#if CUE_CLOCK
+        u32 k = next % PULSES;              /* the clock's pulse in its step */
+        if (was == 3) {
+            CR->pend = 0;
+            ((void (*)(u32, u32))FN(LOCATE))(ENG, to);
+            chase();
+            if (to == CR->mark * PULSES)
+                CR->free = 0;
+            if (k) {                        /* the cue's step plays now, shortened: the next step starts on the clock's step */
+                CR->jto = (to + PULSES) % len;
+                CR->bat = (to + PULSES - k) % len;
+                CR->dist = PULSES - k;
+                CR->cnt = 0;
+                CR->pend = 2;
+            }
+            return ((hook_fn)FN(ENG_PULSE))(eng, st, fl, 0);
+        }
+#endif
 #if CUE_BAR
         u32 c = ++CR->cnt;
         if (next != CR->bat || c + len <= CR->dist) {   /* a song shorter than the wait: its point comes round more than once */
@@ -1799,6 +1903,13 @@ __attribute__((noinline)) static void cue_press(u32 pad)              /* any pad
         }
 #endif
         if (pad == CR->ppad) {
+#if CUE_HEADTAP
+            if (!CR->free && !running()) {
+                CR->mark = (u16)song_step(); /* stopped, the scanner on it: a tap plays from it (cue_release), as on the scanner's step */
+                CR->ptap = 1;
+                CR->bt = R32(HAL_TICK);
+            }
+#endif
             CR->free = 0;                   /* the playhead's step: the scanner follows the playhead again */
             return;
         }
@@ -1827,11 +1938,28 @@ __attribute__((noinline)) static void cue_press(u32 pad)              /* any pad
         cue_put(b, i, CUE_EMPTY);
         return;
     }
+#if CUE_SWAP
+    if (v != CUE_EMPTY && held() >> ID_SHIFT & 1) {   /* Shift (the button, not sticky Shift) + a cue: the scanner's step replaces it */
+        if (CR->pend == 1 && in_song((s32)v) * PULSES == CR->jto)
+            CR->pend = 0;                   /* the old cue's waiting jump goes with it */
+        v = CUE_EMPTY;
+    }
+#endif
     if (v == CUE_EMPTY) {
         cue_put(b, i, scan_step());
         CR->free = 0;                       /* the scanner follows the playhead again */
+#if CUE_SAVELOOP
+        CR->sv = 0;
+        if (running() && L_PULSES[launch_ix(b)]) {
+            CR->sv = (u8)(i + 1);           /* a hold loops it (cue_tick); at once never loops */
+            CR->svt = (u16)R32(HAL_TICK);
+        }
+#endif
         return;
     }
+#if CUE_LOCK
+    CR->lock = 0;                           /* a tap on the locked cue ends its loop; another cue's jump replaces it */
+#endif
     CR->hpad = (u8)(i + 1);
     v = in_song((s32)v);                    /* a cue past the end of a shorter song: its last step */
     if (CR->pend == 1 && v * PULSES == CR->jto) {
@@ -1839,6 +1967,15 @@ __attribute__((noinline)) static void cue_press(u32 pad)              /* any pad
         CR->nodel = 1;
         return;
     }
+#if CUE_ARM
+    if (!running()) {
+        if (CR->carm == i + 1u) {
+            CR->carm = 0;                   /* the same cue again: Play from the start again; the playhead stays */
+            return;
+        }
+        CR->carm = (u8)(i + 1);
+    }
+#endif
     cue_go(v);
     CR->nodel = CR->pend == 1;              /* a hold while its jump waits never deletes */
 }
@@ -1847,10 +1984,22 @@ static void shift_play(u32 after);
 #endif
 static void cue_release(u32 pad)
 {
+#if CUE_SAVELOOP
+    if (pad >= 24 && pad - 23u == CR->sv)
+        CR->sv = 0;                         /* a tap: saved only */
+#endif
     if (pad >= 24 && pad - 23u == CR->hpad) {
+#if CUE_LOCK
+        if (CR->lock) {
+            CR->lock = 2;                   /* locked: the loop goes on without the pad */
+            CR->del = 0;
+        } else
+#endif
+        {
         CR->hpad = CR->del = 0;
         if (CR->lp)
             CR->pend = CR->lp = 0;          /* its loop ends, playback goes on */
+        }
     }
     if (pad < 16 && pad + 1u == CR->spad) {
         CR->spad = 0;
@@ -2010,7 +2159,21 @@ static void scrub_end(void)                 /* latched, Play let go: a Shift + P
 static void latch_off(u32 sh)
 {
     CR->lat = CR->stap = 0;
+#if CUE_LOCK
+    u8 h = CR->lock ? CR->hpad : 0;         /* a locked loop goes on on every page */
+    CR->free = CR->del = CR->bar = 0;
+    CR->hpad = h;
+    if (h)
+        CR->lock = 2;
+#else
     CR->free = CR->hpad = CR->del = CR->bar = 0;
+#endif
+#if CUE_TPEEK
+    CR->tpk = 0;
+#endif
+#if CUE_SAVELOOP
+    CR->sv = 0;
+#endif
     CR->spad = CR->nodel = 0;
     CR->ppad = 0xFF;
     CR->k2r = 0;
@@ -2027,6 +2190,20 @@ u32 c_gx_rel(u32 c, u32 id, u32 a2, u32 a3)
     if (id == BIT_CLEAR)
         for (u32 k = 0; k < 4; k++)
             S->cright[k] = S->cleft[k] = 0;
+#if CUE_ARM
+    if (id == ID_PLAY && CR->magic == CUE_MAGIC && CR->own == OWN_ARMED) {
+        CR->own = 0;
+        DOWN(id, 0);
+        return 0;
+    }
+#endif
+#if CUE_NODUP
+    if (id == ID_DUP && CR->magic == CUE_MAGIC && CR->bid == DUP_EATEN) {
+        CR->bid = 0;
+        DOWN(id, 0);
+        return 0;
+    }
+#endif
     if (CR->magic == CUE_MAGIC && CR->hide && id == CR->bid) {
         u32 r = ((hook_fn)FN(PREV_REL))(c, id, a2, a3);
         CR->hide = 0;
@@ -2060,6 +2237,13 @@ u32 c_gx_rel(u32 c, u32 id, u32 a2, u32 a3)
     }
     if (id == ID_PLAY && LATCHED() && !CR->own && !S->spass && !R8(CI_PASS))
         return ((hook_fn)FN(PREV_REL))(c, id, a2, a3);   /* Play alone while latched: the stock's */
+#if CUE_TPEEK
+    if (id < 8 && CR->magic == CUE_MAGIC && CR->tpk && (CR->tpk & 7) == id) {
+        if (CR->tpk & TPK_SHOWN)
+            S->scr = 1;
+        CR->tpk = 0;
+    }
+#endif
     if (id < 8 && S->scr && CIOK()) {
         CR->tsel = 1;                       /* the editor stays shut: the press only selects the track */
         u32 r = ((hook_fn)FN(PREV_REL))(c, id, a2, a3);
@@ -2075,12 +2259,30 @@ u32 c_gx_rel(u32 c, u32 id, u32 a2, u32 a3)
 }
 u32 c_gx_btn(u32 c, u32 id, u32 a2, u32 a3)
 {
+#if CUE_ARM
+    if (id == ID_PLAY && LATCHED() && CR->carm && !SHF() && CIOK() && !S->spass && !R8(CI_PASS)) {
+        CR->carm = 0;
+        CR->own = OWN_ARMED;
+        shift_play(0);                      /* from the playhead (the cue), as Shift + Play does */
+        DOWN(id, 1);                        /* after: the stock's own press tests this bit */
+        return 0;
+    }
+#endif
     if (id == ID_PLAY && !S->spass && !R8(CI_PASS))
         scrub_audio_end();
     if (id == ID_PLAY && !S->spass && !R8(CI_PASS) && !shift_held())
         S->spend = S->sedge = S->sresume = 0; /* a plain Play explicitly leaves the boundary hold */
     if (LATCHED() && CIOK() && !S->spass && !R8(CI_PASS)) {
         if (id == ID_SHIFT) {
+#if CUE_LOCK
+            if (CR->hpad && CR->lock != 2) {
+                if (CR->pend == 1)
+                    CR->lock = 1;           /* a cue pad down: Shift locks its loop, the scrub stays */
+                CR->stap = 0;
+                DOWN(id, 1);
+                return 0;
+            }
+#endif
             CR->stap = 1;
             CR->stt = R32(HAL_TICK);
             DOWN(id, 1);
@@ -2095,7 +2297,18 @@ u32 c_gx_btn(u32 c, u32 id, u32 a2, u32 a3)
             DOWN(id, 1);
             return 0;
         }
+#if CUE_NODUP
+        if (id == ID_DUP && SHF()) {
+            CR->bid = DUP_EATEN;            /* no mutate from the scrub */
+            DOWN(id, 1);
+            return 0;
+        }
+#endif
         if (id >= 8 && id != ID_PLAY && id != BIT_CLEAR && id != ID_REC) {
+#if CUE_LOCKGO
+            if (CR->hpad && CR->lock != 2 && CR->pend == 1)
+                CR->lock = 2;               /* a cue pad down: its loop locks and goes along */
+#endif
             CR->hide = 1;                   /* its view (with Shift held: its Shift view); a tap ends the latch, a hold comes back */
             CR->bid = (u8)id;
             CR->bt = R32(HAL_TICK);
@@ -2105,6 +2318,10 @@ u32 c_gx_btn(u32 c, u32 id, u32 a2, u32 a3)
         }
     }
     if (id < 8 && S->scr && CIOK()) {
+#if CUE_TPEEK
+        CR->tpk = (u8)(TPK_DOWN | id);      /* a hold shows the track's view (cue_tick) */
+        CR->bt = R32(HAL_TICK);
+#endif
         CR->tsel = 1;
         u32 r = ((hook_fn)FN(PREV_BTN))(c, id, a2, a3);
         CR->tsel = 0;
@@ -2591,8 +2808,17 @@ static void cue_light(volatile u32 *o, u32 full)
         o[LED_KNOB0 + k] = 0;
     for (u32 i = 0; i < 8; i++)
         o[LED_TRK0 + i] = scl(SCRUB_RGB, i == t ? full : dim);
+#if CUE_LHINT
+    if (CR->lat)                            /* purple: a Shift tap now locks the held cue's loop; Play keeps its stock light */
+        o[LED_TRK0 + ID_SHIFT] = scl(scl(CR->hpad && CR->pend == 1 && CR->lock != 2 ? LOOP_RGB : pal(PROB_GREEN), pulse()), full);
+#else
     if (CR->lat)
         o[LED_TRK0 + ID_SHIFT] = scl(scl(pal(PROB_GREEN), pulse()), full);   /* Play keeps its stock light */
+#endif
+#if CUE_NODUP
+    if (SHF())
+        o[LED_TRK0 + ID_DUP] = 0;           /* not the mutate page's Shift hint */
+#endif
 #if CUE_ONE
     u32 bar = CR->bar && now - CR->bart < BAR_MS ? CR->bar : 0, sp_ = k1_clicks(b), ix = ix_;
 #else
@@ -2607,7 +2833,17 @@ static void cue_light(volatile u32 *o, u32 full)
     for (u32 i = 0; i < NCUES; i++) {
         u32 v = cue_get(b, i);
         o[24 + i] = CR->hpad == i + 1u && CR->del ? scl(0xFF0000u, full) : v == CUE_EMPTY ? scl(amber, dim)
+#if CUE_LOCK
+                  : CR->lock && CR->hpad == i + 1u ? scl(LOOP_RGB, pulse() * full >> 8)
+#endif
+#if CUE_PULSE
+                  : CR->carm == i + 1u || (CR->pend == 1 && v * PULSES == CR->jto) ? scl(green, pulse()) : green;   /* armed or waiting */
+#else
+#if CUE_ARM
+                  : CR->carm == i + 1u && (now >> 6 & 1) ? 0
+#endif
                   : CR->pend == 1 && v * PULSES == CR->jto && (now >> 6 & 1) ? 0 : green;
+#endif
         if (v != CUE_EMPTY && held() >> BIT_CLEAR & 1)
             o[24 + i] = scl(0xFF0000u, full);   /* Clear held: a tap deletes it */
     }
@@ -2642,6 +2878,9 @@ static void cue_light(volatile u32 *o, u32 full)
 #if CUE_PASS
     u32 pass = c_gx_trackat(t, scan_step()) ? CR->pass : ~0u;
 #endif
+#if CUE_OVER
+    u32 cm = 0;                             /* this page's steps with a cue */
+#endif
     for (u32 i = 0; i < NCUES; i++) {       /* saved cues on this page pulse green */
         u32 v = cue_get(b, i), c = v == CUE_EMPTY ? 0 : c_gx_trackat(t, v);
 #if CUE_PASS
@@ -2649,20 +2888,37 @@ static void cue_light(volatile u32 *o, u32 full)
 #else
         if (c && (c >> 8 & 7) == sp && (c & 31) >> 4 == pg) {
 #endif
+#if CUE_OVER
+            cm |= 1u << (c & 15);
+#else
             o[c & 15] = mix(o[c & 15], green, pulse());
+#endif
             if (CR->spad == (c & 15) + 1u)
+#if CUE_PULSE
+                o[24 + i] = scl(green, pulse());        /* its step held: its slot pulses */
+#else
                 o[24 + i] = now >> 7 & 1 ? green : 0;   /* its step held: its slot flashes */
+#endif
         }
     }
 #if CUE_PUNCH
     if (CR->free)
+#if CUE_PULSE
+        o[ss & 15] = scl(amber, CR->pend == 1 && CR->jto == CR->mark * PULSES ? pulse() * full >> 8 : full);   /* pulses while its punch-in waits */
+#else
         o[ss & 15] = CR->pend == 1 && CR->jto == CR->mark * PULSES && (now >> 6 & 1) ? 0 : scl(amber, full);   /* blinks while its punch-in waits */
+#endif
 #else
     if (CR->free)
         o[ss & 15] = scl(amber, full);
 #endif
     if (pp == sp && pst >> 4 == pg)
         o[pst & 15] = scl(WHITE, full);
+#if CUE_OVER
+    for (u32 i = 0; i < 16; i++)
+        if (cm >> i & 1)
+            o[i] = mix(o[i], green, pulse());   /* last: a cue under the scanner or the playhead pulses too */
+#endif
 }
 static void scrub_light(volatile u32 *o, u32 full)
 {

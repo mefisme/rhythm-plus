@@ -62,6 +62,22 @@ def scrub_off(uc):
     if V3:
         btn(uc, 27); call(uc, C.BTN_RELEASE, C.CTRL, 27)
 def scl(rgb, lvl): return sum((((rgb >> s) & 0xFF) * (lvl + 1) >> 8) << s for s in (0, 8, 16))
+
+
+def full_now(uc):
+    """the scrub's full level, read from K1's green"""
+    return 141 if out(uc)[60] == scl(0x00FF00, 141) else 255
+
+
+def greenish(x):
+    """green the largest channel"""
+    return (x >> 8 & 0xFF) > max(x >> 16 & 0xFF, x & 0xFF)
+
+
+def pulsed(xs, lit):
+    """one steady value (the emulator's frame pulse is fixed), dimmer than lit and with its hue: no dark frame"""
+    x = next(iter(xs))
+    return len(xs) == 1 and x and x != lit and all((x >> k & 0xFF) <= (lit >> k & 0xFF) and bool(x >> k & 0xFF) == bool(lit >> k & 0xFF) for k in (0, 8, 16))
 def sends(uc): return list(uc.mem_read(blk(uc) + 4, 8))
 
 
@@ -1448,7 +1464,10 @@ def cue2_test():
         PEND = 4
         uc.mem_write(tr, bytes(1)); uc.mem_write(pos, struct.pack("<I", 30))
         pad(uc, 5); o1 = out(uc); later(128); o2 = out(uc)
-        check("hold the step of saved cue 1 (pad 6): slot 25 flashes", {o1[24], o2[24]} == {green, 0}, (hex(o1[24]), hex(o2[24])))
+        if R["cues"].get("pulse"):
+            check("hold the step of saved cue 1 (pad 6): slot 25 pulses green", pulsed({o1[24], o2[24]}, green), (hex(o1[24]), hex(o2[24])))
+        else:
+            check("hold the step of saved cue 1 (pad 6): slot 25 flashes", {o1[24], o2[24]} == {green, 0}, (hex(o1[24]), hex(o2[24])))
         unpad(uc, 5); o = out(uc)
         check("  let go: slot 25 steady green", o[24] == green, hex(o[24]))
         knob(uc, 1, 3); out(uc)
@@ -1665,33 +1684,37 @@ def cue3_test():
     # the latch
     shw(1); ptr_cache[0] = store(); held(uc, 27, 1); btn(uc, 17); held(uc, 17, 1); o = out(uc)
     check("Shift + Play down: held back from the stock, no scrub screen yet", btns == [] and b8(uc, SLOT + O_SCR) == 0 and o[60] == 0, (btns, hex(o[60])))
-    later(400); o = out(uc)
-    check("  at 0.4 s: still no scrub screen", b8(uc, SLOT + O_SCR) == 0 and o[60] == 0)
+    hold = R["cues"].get("hold_ms", 500)                 # A331: the stock's 333 ms
+    later(hold - 100); o = out(uc)
+    check(f"  at {(hold - 100) / 1000} s: still no scrub screen", b8(uc, SLOT + O_SCR) == 0 and o[60] == 0)
     later(150); o = out(uc)
     f = 141 if o[60] == scl(0x00FF00, 141) else 255
     amber, green = rgb(0x76), scl(rgb(0x7D), f)
-    check("  at 0.55 s: latched, the scrub screen; Shift up in the stock", lat() and o[60] == scl(0x00FF00, f) and b8(uc, store()) == 0, (lat(), hex(o[60])))
+    check(f"  at {(hold + 50) / 1000} s: latched, the scrub screen; Shift up in the stock", lat() and o[60] == scl(0x00FF00, f) and b8(uc, store()) == 0, (lat(), hex(o[60])))
     held(uc, 17, 0); rl(17); shw(0); held(uc, 27, 0); rl(27)
     check("  Play and Shift let go: nothing to the stock, still latched", btns == [] and rels == [] and lat(), (btns, rels, lat()))
     o1 = out(uc); later(256); o2 = out(uc)
     check("  Shift pulses green; Play keeps the stock's light", o1[59] and o2[59] and o1[49] == 0, (hex(o1[59]), hex(o2[59]), hex(o1[49])))
     o = o1
-    k4 = scl(rgb(0x7B), f) if ONE else scl(0xA000FF, f)
+    PAT = 1 if R["cues"].get("pat") else 0             # A332: 1/16 .. 2 bars on pads 18-23, the pattern on 24; no 1/32
+    NM = ["at once", "1/16", "1/8", "1/4", "1/2", "1 bar", "2 bars", "the pattern"] if PAT else ["at once", "1/32", "1/16", "1/8", "1/4", "1/2", "1 bar", "2 bars"]
+    def X(k): return k - 1 if PAT and k >= 2 else k      # the index of the old layout's timing k (k >= 2) in this build
+    k4 = scl(rgb(0x7B - PAT), f) if ONE else scl(0xA000FF, f)
     check("knobs: K1 green, K2 blue (K1's speed), K3 dim amber (the scanner), K4 " + ("the timing pad's colour (1 bar)" if ONE else "purple (the loop length)")
           + ", K5 green (sound on), K6-K8 dark",
           [o[60 + k] for k in range(8)] == [scl(0x00FF00, f), scl(0x0040FF, f), scl(amber, f >> 2), k4, scl(0x00FF00, f), 0, 0, 0],
           [hex(x) for x in o[60:68]])
-    bar = [scl(WHITE if i == 0 else rgb(0x76 + (0, 1, 2, 3, 4, 5, 7)[i - 1]), f if i == 6 else f >> 2) for i in range(8)]
-    check("pads 17-24: at once (white), 1/32, 1/16, 1/8, 1/4, 1/2, 1 bar (bright), 2 bars", list(o[16:24]) == bar, [hex(x) for x in o[16:24]])
+    bar = [scl(WHITE if i == 0 else rgb(0x76 + (0, 1, 2, 3, 4, 5, 7)[i - 1]), f if i == X(6) else f >> 2) for i in range(8)]
+    check("pads 17-24: " + ", ".join(NM) + " (1 bar bright, at once white)", list(o[16:24]) == bar, [hex(x) for x in o[16:24]])
     check("  pads 25-32 dim amber (no cues); the selected track's button bright green",
           all(x == scl(amber, f >> 2) for x in o[24:32]) and all(o[32 + i] == scl(0x00FF00, f if i == t else f >> 2) for i in range(8)))
     # pads
     pad(uc, 16); o = out(uc)
     check("tap pad 17: at once, white bright", blkc()[21] == 0 and o[16] == scl(WHITE, f), (blkc()[21], hex(o[16])))
     pad(uc, 23); o = out(uc)
-    check("tap pad 24: 2 bars, bright", blkc()[21] == 7 and o[23] == scl(rgb(0x7D), f) and o[16] == scl(WHITE, f >> 2), (blkc()[21], hex(o[23])))
+    check(f"tap pad 24: {NM[7]}, bright", blkc()[21] == 7 and o[23] == scl(rgb(0x7D), f) and o[16] == scl(WHITE, f >> 2), (blkc()[21], hex(o[23])))
     pad(uc, 17)
-    check("tap pad 18: 1/32", blkc()[21] == 1, blkc()[21])
+    check(f"tap pad 18: {NM[1]}", blkc()[21] == 1, blkc()[21])
     pad(uc, 24); o = out(uc)
     check("tap pad 25: the playhead's step (6) saved, pad 25 green", cue(0) == 5 and o[24] == green, (cue(0), hex(o[24])))
     # K3 the scanner
@@ -1727,16 +1750,16 @@ def cue3_test():
     else:
         # K4 the same timing as the pads, pads 18-24 only
         knob(uc, 3, 4); o = out(uc)
-        check("K4 4 clicks right from 1/32: 1/16, pad 19 bright on the timing bar", blkc()[21] == 2 and o[18] == scl(rgb(0x77), f) and o[17] == scl(rgb(0x76), f >> 2),
+        check(f"K4 4 clicks right from {NM[1]}: {NM[2]}, pad 19 bright on the timing bar", blkc()[21] == 2 and o[18] == scl(rgb(0x77), f) and o[17] == scl(rgb(0x76), f >> 2),
               (blkc()[21], [hex(x) for x in o[16:24]]))
         knob(uc, 3, 40)
-        check("  40 clicks right: stops at 2 bars", blkc()[21] == 7, blkc()[21])
+        check(f"  40 clicks right: stops at {NM[7]}", blkc()[21] == 7, blkc()[21])
         knob(uc, 3, -40)
-        check("  40 clicks left: stops at 1/32, never at once", blkc()[21] == 1, blkc()[21])
+        check(f"  40 clicks left: stops at {NM[1]}, never at once", blkc()[21] == 1, blkc()[21])
         pad(uc, 16); knob(uc, 3, -4)
-        check("  at once (pad 17), K4 4 clicks left: 1/32", blkc()[21] == 1, blkc()[21])
+        check(f"  at once (pad 17), K4 4 clicks left: {NM[1]}", blkc()[21] == 1, blkc()[21])
         pad(uc, 16); knob(uc, 3, 4)
-        check("  at once, K4 4 clicks right: 1/32", blkc()[21] == 1, blkc()[21])
+        check(f"  at once, K4 4 clicks right: {NM[1]}", blkc()[21] == 1, blkc()[21])
     # K5 sound
     knob(uc, 4, -1); o = out(uc)
     check("K5 left: sound off, K5 red", o[64] == scl(0xFF0000, f), hex(o[64]))
@@ -1745,7 +1768,7 @@ def cue3_test():
     # jumps on the clock: 1/32
     uc.mem_write(tr, bytes([1])); locs.clear(); uc.mem_write(pos, struct.pack("<I", 40)); pad(uc, 24); unpad(uc, 24)
     pulse(40)
-    check("playing, 1/32, tap cue 1 at pulse 40: no jump before the 1/32", locs == [], locs)
+    check(f"playing, {NM[1]}, tap cue 1 at pulse 40: no jump before its point (42)", locs == [], locs)
     pulse(41)
     check("  the clock at 42: the jump comes first, so 42 plays the cue's first pulse", locs == [30], locs)
     if not ONE:
@@ -1767,23 +1790,28 @@ def cue3_test():
         unpad(uc, 24); pad(uc, 17); uc.mem_write(tr, bytes(1))
     else:
         # a held cue loops at the same timing; K4 changes it while it loops
-        pad(uc, 20); locs.clear(); uc.mem_write(pos, struct.pack("<I", 40)); pad(uc, 24); pulse(46); n1 = list(locs); pulse(47)
-        check("1/4 (pad 21), hold cue 1 at pulse 40: it jumps at the 1/4 (48)", n1 == [] and locs == [30], (n1, locs))
+        pad(uc, 16 + X(4)); locs.clear(); uc.mem_write(pos, struct.pack("<I", 40)); pad(uc, 24); pulse(46); n1 = list(locs); pulse(47)
+        check(f"1/4 (pad {17 + X(4)}), hold cue 1 at pulse 40: it jumps at the 1/4 (48)", n1 == [] and locs == [30], (n1, locs))
         pulse(52); n1 = list(locs); pulse(53)
         check("  still held: back to the cue each 1/4 (24 pulses)", n1 == [30] and locs == [30, 30], (n1, locs))
         uc.mem_write(pos, struct.pack("<I", 40)); knob(uc, 3, -4)
-        check("  K4 to 1/8 while it loops (10 pulses in): the timing 1/8, the loop shorter at once", blkc()[21] == 3, blkc()[21])
+        check("  K4 to 1/8 while it loops (10 pulses in): the timing 1/8, the loop shorter at once", blkc()[21] == X(3), blkc()[21])
         pulse(40); n1 = list(locs); pulse(41)
         check("  back to the cue 12 pulses after it", n1 == [30, 30] and locs == [30, 30, 30], (n1, locs))
-        pad(uc, 21)
-        check("  pad 22 while it loops: 1/2, the same setting", blkc()[21] == 5, blkc()[21])
+        pad(uc, 16 + X(5))
+        check(f"  pad {17 + X(5)} while it loops: 1/2, the same setting", blkc()[21] == X(5), blkc()[21])
         unpad(uc, 24); uc.mem_write(pos, struct.pack("<I", 40)); pulse(41); pulse(53)
         check("  let go: no more loops", locs == [30, 30, 30] and b8(uc, CR + PEND) == 0, (locs, b8(uc, CR + PEND)))
         pad(uc, 16); locs.clear(); uc.mem_write(pos, struct.pack("<I", 40)); pad(uc, 24)
-        check("at once, hold cue 1: it jumps at once", locs == [30], locs)
+        if R["cues"].get("clock"):                       # A335: the jump on the next pulse, then the next step on the clock's step
+            n0 = list(locs); pulse(40); pulse(30); J = [30, 36]
+            check("at once, hold cue 1 at pulse 40: the jump on the next pulse (30), the next step at the clock's step (36)", n0 == [] and locs == J, (n0, locs))
+        else:
+            J = [30]
+            check("at once, hold cue 1: it jumps at once", locs == J, locs)
         for p_ in (40, 41, 52, 53, 76, 77):
             pulse(p_)
-        check("  and does not loop (K4 or a pad 18-24 gives it a loop)", locs == [30] and b8(uc, CR + PEND) == 0, (locs, b8(uc, CR + PEND)))
+        check("  and does not loop (K4 or a pad 18-24 gives it a loop)", locs == J and b8(uc, CR + PEND) == 0, (locs, b8(uc, CR + PEND)))
         unpad(uc, 24); pad(uc, 17); uc.mem_write(tr, bytes(1))
     # leave: a Shift tap
     btn(uc, 27); rl(27)
@@ -1884,6 +1912,9 @@ def pass_test():
     uc.mem_write(ptr(uc, u32(uc, C.CTRL + 0xC), 0), b"")
     scrub_on(uc)
     pad(uc, 24); unpad(uc, 24)
+    if R["cues"].get("over"):
+        v = out(uc)[2]                                   # the stock's pulse level is fixed here: green mixed into white
+        check("the playhead on the cue's step (stopped): the white step pulses green", (v >> 8 & 0xFF) > (v >> 16 & 0xFF) and (v >> 8 & 0xFF) > (v & 0xFF), hex(v))
     at(5)
     p1 = pulsing(2)
     at(21)
@@ -1971,25 +2002,32 @@ def bar_punch_test():
     uc.mem_write(tr, bytes(1)); at(2)
     uc.mem_write(ptr(uc, u32(uc, C.CTRL + 0xC), 0), b"\x01")
     scrub_on(uc)
-    pad(uc, 24); unpad(uc, 24)                           # cue 1 on song step 3 (pulse 12); the timing 1 bar
+    PAT = R["cues"].get("pat")                           # A332: the pattern on pad 24, fixed bars on 22-23
+    PP, ONE_BAR, QUARTER = (23, 21, 19) if PAT else (22, 22, 20)   # (0-based pads) the pattern, 1 bar, 1/4
+    pad(uc, PP); unpad(uc, PP)
+    pad(uc, 24); unpad(uc, 24)                           # cue 1 on song step 3 (pulse 12); the timing the pattern
     uc.mem_write(tr, bytes([1])); locs.clear()
     setpos(40); pad(uc, 24)
     pulse(70); n1 = list(locs); pulse(71)
-    check("12-step patterns, 1 bar, hold cue 1 at pulse 40: it jumps at the pattern's end (72), not at 96", n1 == [] and locs == [12], (n1, locs))
+    check(f"12-step patterns, the pattern (pad {PP + 1}), hold cue 1 at pulse 40: it jumps at the pattern's end (72), not at 96", n1 == [] and locs == [12], (n1, locs))
     pulse(10); n1 = list(locs); pulse(11)
     check("  still held: it loops one pattern pass (12 steps, 72 pulses)", n1 == [12] and locs == [12, 12], (n1, locs))
     unpad(uc, 24); pulse(11)
-    pad(uc, 23); locs.clear(); setpos(40); pad(uc, 24); unpad(uc, 24)
+    pad(uc, ONE_BAR if PAT else 23); locs.clear(); setpos(40); pad(uc, 24); unpad(uc, 24)
     first = None
     for i_, p_ in enumerate(list(range(40, 72)) + list(range(0, 72))):
         pulse(p_)
         if locs and first is None:
             first = i_
-    check("  2 bars (pad 24) at pulse 40: the jump at the end of the next pass (104 pulses on), not at the first", first == 103 and locs == [12], (first, locs))
-    pad(uc, 20); setpos(40); locs.clear(); pad(uc, 24); unpad(uc, 24)
+    if PAT:
+        check("  1 bar (pad 22, 16 steps) at pulse 40: the jump 96 pulses from the pass start (56 on), past the 12-step pattern's end",
+              first == 55 and locs == [12], (first, locs))
+    else:
+        check("  2 bars (pad 24) at pulse 40: the jump at the end of the next pass (104 pulses on), not at the first", first == 103 and locs == [12], (first, locs))
+    pad(uc, QUARTER); setpos(40); locs.clear(); pad(uc, 24); unpad(uc, 24)
     pulse(46); n1 = list(locs); pulse(47)
-    check("  1/4 (pad 21) at pulse 40: the grid from the pattern's start, the jump at 48", n1 == [] and locs == [12], (n1, locs))
-    pad(uc, 22)
+    check(f"  1/4 (pad {QUARTER + 1}) at pulse 40: the grid from the pattern's start, the jump at 48", n1 == [] and locs == [12], (n1, locs))
+    pad(uc, PP)
     # punch-in, stopped
     uc.mem_write(tr, bytes(1)); at(1); out(uc)
     pad(uc, 8); unpad(uc, 8); o = out(uc)
@@ -1999,18 +2037,545 @@ def bar_punch_test():
     pad(uc, 8); later(100); unpad(uc, 8)
     check("  stopped, a tap on the scanner's step: playback starts there (Shift + Play to the stock), the scanner follows",
           locs and locs[0] == 48 and 17 in btns and b8(uc, CR + FREE) == 0, (locs, btns, b8(uc, CR + FREE)))
-    # punch-in, playing, 1 bar
+    if R["cues"].get("headtap"):
+        uc.mem_write(tr, bytes(1)); at(4); out(uc); btns.clear(); locs.clear()
+        pad(uc, 4); later(100); unpad(uc, 4); out(uc)
+        check("stopped, the scanner on the playhead: a tap on the white playhead step plays from it",
+              locs[:1] == [24] and 17 in btns and b8(uc, CR + FREE) == 0, (locs, btns))
+        btns.clear(); locs.clear(); at(4); out(uc)
+        pad(uc, 4); later(500); unpad(uc, 4)
+        check("  a hold on it (0.5 s): no play", locs == [] and btns == [], (locs, btns))
+        # punch-in, playing, the pattern
     uc.mem_write(tr, bytes([1])); at(1); out(uc)
     pad(uc, 8); unpad(uc, 8); out(uc); locs.clear()
     setpos(40); pad(uc, 8); later(100); unpad(uc, 8)
     blink = set()
     for _ in range(4):
         later(64); blink.add(out(uc)[8])
-    check("  playing, a tap on the scanner's step: waits for the pattern's end; the scanner blinks", locs == [] and b8(uc, CR + PEND) == 1 and 0 in blink and len(blink) == 2,
-          (locs, b8(uc, CR + PEND), [hex(x) for x in blink]))
+    if R["cues"].get("pulse"):
+        check("  playing, a tap on the scanner's step: waits for the pattern's end; the scanner pulses amber", locs == [] and b8(uc, CR + PEND) == 1 and pulsed(blink, scl(palc(uc, 0x76), full_now(uc))),
+              (locs, b8(uc, CR + PEND), [hex(x) for x in blink]))
+    else:
+        check("  playing, a tap on the scanner's step: waits for the pattern's end; the scanner blinks", locs == [] and b8(uc, CR + PEND) == 1 and 0 in blink and len(blink) == 2,
+              (locs, b8(uc, CR + PEND), [hex(x) for x in blink]))
     pulse(70); pulse(71)
     check("  at the end: the jump to step 9, the scanner follows the playhead", locs == [48] and b8(uc, CR + FREE) == 0, (locs, b8(uc, CR + FREE)))
     uc.mem_write(tr, bytes(1))
+    scrub_off(uc)
+
+
+def pat_test():
+    """A332: pads 18-23 fixed timings (1/16 .. 2 bars), pad 24 one pass of the selected track's pattern; the default 1 bar"""
+    if not R.get("cues", {}).get("pat"):
+        return
+    ENG, LOCATE = 0x2003C380, 0x08034082
+    CR, COFF, CLEN = int(R["cues"]["ram"], 16), R["cues"]["off"], R["cues"]["len"]
+    uc = ET.setup(open(sys.argv[2], "rb").read(), open(sys.argv[3], "rb").read())
+    locs = []
+    def stub(u, a, n, d): u.reg_write(UC_ARM_REG_R0, 0); u.reg_write(UC_ARM_REG_PC, u.reg_read(UC_ARM_REG_LR))
+    for k in ("prev_btn", "prev_rel", "prev_knob", "prev_out", "prev_pad", "prev_padrel"):
+        uc.hook_add(UC_HOOK_CODE, stub, None, PREV[k], PREV[k] + 1)
+    uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: (locs.append(u.reg_read(UC_ARM_REG_R1)), u.reg_write(UC_ARM_REG_PC, u.reg_read(UC_ARM_REG_LR))),
+                None, LOCATE, LOCATE + 1)
+    uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: u.reg_write(UC_ARM_REG_PC, 0x0803FC22 | 1), None, 0x0803FC1C, 0x0803FC1D)
+    tr = ptr(uc, 0x200122B0, 0)
+    def setpos(p_): uc.mem_write(ptr(uc, u32(uc, ENG + 0x90), 0), struct.pack("<I", p_))
+    def blkc(): return bytes(uc.mem_read(tail(uc) + COFF, CLEN))
+    def pulse(p_):
+        setpos(p_); uc.mem_write(ENG + 0xA4, bytes(1)); uc.mem_write(ENG + 0xA8, bytes(4))
+        clk = u32(uc, ENG + 0x14); call(uc, u32(uc, u32(uc, clk) + 0x14), clk); ps_ = uc.reg_read(UC_ARM_REG_R0)
+        call(uc, LB["c_gx_enl"], ENG, ps_, 0)
+    def loop_len(pp):
+        """hold cue 1 (step 1) with timing pad pp at pulse 0, playing: pulses from the first jump to the next"""
+        if pp is not None:
+            pad(uc, pp); unpad(uc, pp)
+        locs.clear(); setpos(0); pad(uc, 24)
+        seen, p_ = [], 0
+        for i_ in range(600):
+            pulse(p_ % 192); p_ += 1
+            if len(locs) > len(seen):
+                seen.append(i_); p_ = locs[-1]           # the playhead goes on from the cue
+            if len(seen) == 2:
+                break
+        unpad(uc, 24); pulse(0)
+        return seen[1] - seen[0] if len(seen) == 2 else seen
+    for k in range(8):                                   # every track: a 32-step pattern (192 pulses)
+        uc.mem_write(u32(uc, u32(uc, 0x2003D2FC + 0x84 + 4 * k) + 4) + 0x100, bytes([31, 0]))
+    uc.mem_write(tr, bytes(1)); setpos(0)
+    uc.mem_write(ptr(uc, u32(uc, C.CTRL + 0xC), 0), b"\x01")
+    scrub_on(uc)
+    pad(uc, 24); unpad(uc, 24)                           # cue 1 on step 1
+    uc.mem_write(tr, bytes([1]))
+    d = loop_len(None)
+    check("no timing pad tapped yet: 1 bar, a held cue loops 16 steps (96)", blkc()[21] == 0xFF and d == 96, (blkc()[21], d))
+    got = {pp + 1: loop_len(pp) for pp in (17, 18, 21, 22, 23)}
+    check("32-step patterns, a held cue loops: pad 18 1 step (6), 19 2 steps (12), 22 16 steps (96), 23 32 steps (192), 24 the pattern (192)",
+          got == {18: 6, 19: 12, 22: 96, 23: 192, 24: 192}, got)
+    uc.mem_write(tr, bytes(1))
+    scrub_off(uc)
+
+
+def swap_test():
+    """A330: Shift (the button) + a saved cue replaces it with the scanner's step; a plain tap and sticky Shift still jump"""
+    if not R.get("cues", {}).get("swap"):
+        return
+    ENG, LOCATE = 0x2003C380, 0x08034082
+    CR, COFF, CLEN = int(R["cues"]["ram"], 16), R["cues"]["off"], R["cues"]["len"]
+    FREE, STK = 5, 63
+    uc = ET.setup(open(sys.argv[2], "rb").read(), open(sys.argv[3], "rb").read())
+    locs = []
+    def stub(u, a, n, d): u.reg_write(UC_ARM_REG_R0, 0); u.reg_write(UC_ARM_REG_PC, u.reg_read(UC_ARM_REG_LR))
+    for k in ("prev_btn", "prev_rel", "prev_knob", "prev_out", "prev_pad", "prev_padrel"):
+        uc.hook_add(UC_HOOK_CODE, stub, None, PREV[k], PREV[k] + 1)
+    uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: (locs.append(u.reg_read(UC_ARM_REG_R1)), u.reg_write(UC_ARM_REG_PC, u.reg_read(UC_ARM_REG_LR))),
+                None, LOCATE, LOCATE + 1)
+    uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: u.reg_write(UC_ARM_REG_PC, 0x0803FC22 | 1), None, 0x0803FC1C, 0x0803FC1D)
+    tr = ptr(uc, 0x200122B0, 0)
+    def cue(i): b = bytes(uc.mem_read(tail(uc) + COFF, CLEN)); return b[4 + 2 * i] | b[5 + 2 * i] << 8
+    def at(n):
+        uc.mem_write(ptr(uc, u32(uc, ENG + 0x90), 0), struct.pack("<I", 6 * n))
+        for k in range(8):
+            ps = u32(uc, ENG + 0x30 + 4 * k)
+            uc.mem_write(ptr(uc, ps, 0), bytes(1)); uc.mem_write(ptr(uc, ps, 1), bytes([n % 16]))
+    uc.mem_write(tr, bytes(1)); at(2)
+    uc.mem_write(ptr(uc, u32(uc, C.CTRL + 0xC), 0), b"")
+    scrub_on(uc)
+    pad(uc, 24); unpad(uc, 24); out(uc)
+    c0 = cue(0)
+    pad(uc, 8); unpad(uc, 8); out(uc)
+    locs.clear(); held(uc, 27, 1); pad(uc, 24); unpad(uc, 24); held(uc, 27, 0); out(uc)
+    check("Shift + saved cue 1 with the scanner on step 9: cue 1 is step 9 now, no jump, the scanner follows the playhead",
+          c0 == 2 and cue(0) == 8 and locs == [] and b8(uc, CR + FREE) == 0, (c0, cue(0), locs, b8(uc, CR + FREE)))
+    pad(uc, 24); unpad(uc, 24)
+    check("  a plain tap on cue 1 (stopped): the stop point moves to it, the cue stays", locs[-1:] == [48] and cue(0) == 8, (locs, cue(0)))
+    pad(uc, 4); unpad(uc, 4); out(uc); locs.clear()
+    uc.mem_write(CR + STK, b""); pad(uc, 24); unpad(uc, 24); uc.mem_write(CR + STK, bytes(1))
+    if R["cues"].get("arm"):                             # A340: the same cue a second time, stopped: disarmed, no second locate
+        check("  sticky Shift on, Shift not held: a second tap on cue 1 disarms it, the cue stays", locs == [] and cue(0) == 8, (locs, cue(0)))
+    else:
+        check("  sticky Shift on, Shift not held: a tap on cue 1 jumps, the cue stays", locs == [48] and cue(0) == 8, (locs, cue(0)))
+    held(uc, 27, 1); pad(uc, 25); unpad(uc, 25); held(uc, 27, 0)
+    check("  Shift + an empty cue saves the scanner's step as a plain tap does", cue(1) == 4, cue(1))
+    scrub_off(uc)
+
+
+def clock_test():
+    """A335: an at-once jump plays the cue's step on the next pulse; the step after it starts on the clock's step"""
+    if not R.get("cues", {}).get("clock"):
+        return
+    ENG, LOCATE = 0x2003C380, 0x08034082
+    CR = int(R["cues"]["ram"], 16)
+    PEND = 4
+    uc = ET.setup(open(sys.argv[2], "rb").read(), open(sys.argv[3], "rb").read())
+    locs = []
+    def stub(u, a, n, d): u.reg_write(UC_ARM_REG_R0, 0); u.reg_write(UC_ARM_REG_PC, u.reg_read(UC_ARM_REG_LR))
+    for k in ("prev_btn", "prev_rel", "prev_knob", "prev_out", "prev_pad", "prev_padrel"):
+        uc.hook_add(UC_HOOK_CODE, stub, None, PREV[k], PREV[k] + 1)
+    uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: (locs.append(u.reg_read(UC_ARM_REG_R1)), u.reg_write(UC_ARM_REG_PC, u.reg_read(UC_ARM_REG_LR))),
+                None, LOCATE, LOCATE + 1)
+    uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: u.reg_write(UC_ARM_REG_PC, 0x0803FC22 | 1), None, 0x0803FC1C, 0x0803FC1D)
+    tr = ptr(uc, 0x200122B0, 0)
+    def setpos(p_): uc.mem_write(ptr(uc, u32(uc, ENG + 0x90), 0), struct.pack("<I", p_))
+    def at(n):
+        setpos(6 * n)
+        for k in range(8):
+            ps = u32(uc, ENG + 0x30 + 4 * k)
+            uc.mem_write(ptr(uc, ps, 0), bytes(1)); uc.mem_write(ptr(uc, ps, 1), bytes([n % 12]))
+    def pulse(p_):                                       # the clock's pulse with the song at p_: the next pulse plays p_ + 1
+        setpos(p_); uc.mem_write(ENG + 0xA4, bytes(1)); uc.mem_write(ENG + 0xA8, bytes(4))
+        clk = u32(uc, ENG + 0x14); call(uc, u32(uc, u32(uc, clk) + 0x14), clk); ps_ = uc.reg_read(UC_ARM_REG_R0)
+        call(uc, LB["c_gx_enl"], ENG, ps_, 0)
+    for k in range(8):                                   # a 12-step song
+        uc.mem_write(u32(uc, u32(uc, 0x2003D2FC + 0x84 + 4 * k) + 4) + 0x100, bytes([11, 0]))
+    uc.mem_write(tr, bytes(1)); at(2)
+    uc.mem_write(ptr(uc, u32(uc, C.CTRL + 0xC), 0), b"\x01")
+    scrub_on(uc)
+    pad(uc, 16); unpad(uc, 16)                           # pad 17: at once
+    pad(uc, 24); unpad(uc, 24)                           # cue 1 on song step 2 (pulse 12)
+    uc.mem_write(tr, bytes([1])); locs.clear()
+    setpos(40); pad(uc, 24); unpad(uc, 24)
+    n0 = list(locs)
+    pulse(40); n1 = list(locs)
+    pulse(12); n2 = list(locs)
+    pulse(13)
+    check("at once, playing, the clock 5 pulses into its step: the jump on the next pulse to the cue (12), then at the clock's step to 18",
+          n0 == [] and n1 == [12] and n2 == [12, 18] and locs == [12, 18] and b8(uc, CR + PEND) == 0, (n0, n1, n2, locs, b8(uc, CR + PEND)))
+    locs.clear(); setpos(41); pad(uc, 24); unpad(uc, 24)
+    pulse(41); n1 = list(locs); pulse(12); pulse(13)
+    check("  the clock on its step: one jump (12), no second", n1 == [12] and locs == [12] and b8(uc, CR + PEND) == 0, (n1, locs))
+    if R["cues"].get("k1_clock"):                        # A336: K1 while playing, the same
+        locs.clear(); setpos(40); c = 0
+        while b8(uc, CR + PEND) != 3 and not locs and c < 8:
+            knob(uc, 0, 1); c += 1
+        a0, t1 = list(locs), u32(uc, CR + 16)
+        pulse(40); n1 = list(locs); pulse(42)
+        check(f"K1 a step ({c} click{'s' * (c > 1)}) while playing, the clock 5 pulses into its step: the move on the next pulse (42), the next step at the clock's step (48)",
+              a0 == [] and t1 == 42 and n1 == [42] and locs == [42, 48] and b8(uc, CR + PEND) == 0, (c, a0, t1, n1, locs))
+        locs.clear(); setpos(40)
+        for _ in range(2 * c):
+            knob(uc, 0, 1)
+        a0 = list(locs); pulse(40); pulse(48)
+        check("  two steps inside one pulse: one move, to the second step (48), then 54 at the clock's step", a0 == [] and locs == [48, 54], (a0, locs))
+    uc.mem_write(tr, bytes(1))
+    scrub_off(uc)
+
+
+def save_loop_test():
+    """A342: a cue saved (or replaced with Shift) while playing and held 1/4 s loops as a held saved cue; a tap only saves"""
+    cues = R.get("cues", {})
+    if not cues.get("save_loop"):
+        return
+    ENG, LOCATE, O_SCR = 0x2003C380, 0x08034082, 424
+    CR = int(R["cues"]["ram"], 16)
+    PEND, HPAD, LAT, LOCK = 4, 7, 44, 47
+    uc = ET.setup(open(sys.argv[2], "rb").read(), open(sys.argv[3], "rb").read())
+    btns, rels, locs = [], [], []
+    def stub(log=None):
+        def f(u, a, n, d):
+            if log is not None:
+                log.append(u.reg_read(UC_ARM_REG_R1))
+            u.reg_write(UC_ARM_REG_R0, 0); u.reg_write(UC_ARM_REG_PC, u.reg_read(UC_ARM_REG_LR))
+        return f
+    uc.hook_add(UC_HOOK_CODE, stub(btns), None, PREV["prev_btn"], PREV["prev_btn"] + 1)
+    uc.hook_add(UC_HOOK_CODE, stub(rels), None, PREV["prev_rel"], PREV["prev_rel"] + 1)
+    for k in ("prev_knob", "prev_out", "prev_pad", "prev_padrel"):
+        uc.hook_add(UC_HOOK_CODE, stub(), None, PREV[k], PREV[k] + 1)
+    uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: (locs.append(u.reg_read(UC_ARM_REG_R1)), u.reg_write(UC_ARM_REG_PC, u.reg_read(UC_ARM_REG_LR))),
+                None, LOCATE, LOCATE + 1)
+    uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: u.reg_write(UC_ARM_REG_PC, 0x0803FC22 | 1), None, 0x0803FC1C, 0x0803FC1D)
+    tr = ptr(uc, 0x200122B0, 0)
+    def setpos(p_): uc.mem_write(ptr(uc, u32(uc, ENG + 0x90), 0), struct.pack("<I", p_))
+    def later(ms): uc.mem_write(HAL_TICK, struct.pack("<I", u32(uc, HAL_TICK) + ms))
+    def rl(i): call(uc, C.BTN_RELEASE, C.CTRL, i)
+    def scr(): return b8(uc, SLOT + O_SCR)
+    def lat(): return b8(uc, CR + LAT) == 1 and scr() == 1
+    def lk(): return b8(uc, CR + LOCK), b8(uc, CR + HPAD), b8(uc, CR + PEND)
+    def shift_tap(): btn(uc, 27); rl(27)
+    def at(n):
+        setpos(6 * n)
+        for k in range(8):
+            ps = u32(uc, ENG + 0x30 + 4 * k)
+            uc.mem_write(ptr(uc, ps, 0), bytes(1)); uc.mem_write(ptr(uc, ps, 1), bytes([n % 12]))
+    def pulse(p_):
+        setpos(p_); uc.mem_write(ENG + 0xA4, bytes(1)); uc.mem_write(ENG + 0xA8, bytes(4))
+        clk = u32(uc, ENG + 0x14); call(uc, u32(uc, u32(uc, clk) + 0x14), clk); ps_ = uc.reg_read(UC_ARM_REG_R0)
+        call(uc, LB["c_gx_enl"], ENG, ps_, 0)
+    def song(steps):                                     # every track: one pattern of this many steps
+        for k in range(8):
+            uc.mem_write(u32(uc, u32(uc, 0x2003D2FC + 0x84 + 4 * k) + 4) + 0x100, bytes([steps - 1, 0]))
+    def latch():
+        uc.mem_write(ptr(uc, u32(uc, C.CTRL + 0xC), 0), b"\x01")
+        scrub_on(uc); rl(17)
+    song(12)
+    uc.mem_write(tr, bytes(1)); at(2)
+    latch()
+    QUARTER, ONCE = 19, 16
+    pad(uc, QUARTER); unpad(uc, QUARTER)
+    def cue(i): return struct.unpack("<H", uc.mem_read(tail(uc) + R["cues"]["off"] + 4 + 2 * i, 2))[0]
+    def wipe(i): held(uc, 23, 1); pad(uc, 24 + i); unpad(uc, 24 + i); held(uc, 23, 0)
+    for k in range(8):
+        wipe(k)
+    uc.mem_write(tr, bytes([1])); locs.clear()
+    setpos(40); out(uc)
+    pad(uc, 24); later(100); out(uc); unpad(uc, 24); later(300); out(uc)
+    check("playing, an empty cue tapped (0.1 s): saved on the playhead's step (6), no jump", cue(0) == 6 and lk()[2] == 0 and locs == [], (cue(0), lk(), locs))
+    pad(uc, 25); later(120); out(uc)
+    o_ = out(uc)
+    check("  an empty cue held 0.12 s: saved, no jump yet; Shift green", cue(1) == 6 and lk() == (0, 0, 0) and greenish(o_[59]),
+          (cue(1), lk(), hex(o_[59])))
+    later(150); o_ = out(uc)
+    check("  held 0.27 s: its jump waits (as a held saved cue)", lk() == (0, 2, 1) and u32(uc, CR + 16) == 36, (lk(), u32(uc, CR + 16)))
+    if cues.get("lock_hint"):
+        check("  Shift pulses purple: a tap locks it", o_[59] & 0x00FF00 == 0 and 0 < o_[59] >> 16 < o_[59] & 0xFF, hex(o_[59]))
+    pulse(46); pulse(47)
+    check("  it plays on from the cue: back to it (36) at the 1/4 point (48)", locs == [36], locs)
+    pulse(58); pulse(59)
+    check("  held: it loops back to the cue at each 1/4 (60)", locs == [36, 36], locs)
+    shift_tap()
+    check("  a Shift tap: locked, the scrub stays", lk()[0] == 1 and lat(), (lk(), lat()))
+    unpad(uc, 25); out(uc)
+    o_ = out(uc)
+    check("  let go: it loops on, locked" + ("; Shift green again" if cues.get("lock_hint") else ""), lk() == (2, 2, 1) and (not cues.get("lock_hint") or greenish(o_[59])), (lk(), hex(o_[59])))
+    pad(uc, 25); unpad(uc, 25); out(uc)
+    check("  a tap on it: the loop ends", lk()[2] == 0, lk())
+    wipe(1); locs.clear(); setpos(40)
+    pad(uc, ONCE); unpad(uc, ONCE)
+    pad(uc, 25); later(400); out(uc)
+    o_ = out(uc)
+    check("at once: a held empty cue only saves; Shift stays green", cue(1) == 6 and lk()[2] == 0 and locs == [] and greenish(o_[59]), (cue(1), lk(), locs, hex(o_[59])))
+    unpad(uc, 25); out(uc); pad(uc, QUARTER); unpad(uc, QUARTER)
+    wipe(1); uc.mem_write(tr, bytes(1)); out(uc); latch(); locs.clear()
+    pad(uc, 25); later(400); out(uc)
+    check("stopped: a held empty cue only saves", cue(1) != 0xFFFF and lk()[2] == 0, (cue(1), lk()))
+    unpad(uc, 25); out(uc)
+    uc.mem_write(tr, bytes([1])); out(uc); locs.clear()
+    setpos(64); out(uc)                                  # the playhead on step 10
+    held(uc, 27, 1); btn(uc, 27); pad(uc, 24)
+    check("Shift + cue 1 (on 6): replaced by the playhead's step (10)", cue(0) == 10, cue(0))
+    later(300); out(uc)
+    check("  held 0.3 s: its jump waits", lk()[1:] == (1, 1) and u32(uc, CR + 16) == 60, (lk(), u32(uc, CR + 16)))
+    held(uc, 27, 0); rl(27); out(uc)
+    check("  Shift let go: the scrub stays, the loop goes on", lat() and lk()[2] == 1, (lat(), lk()))
+    pulse(70); pulse(71)
+    check("  back to the cue (60) at the 1/4 point (72 = the song's end)", locs == [60], locs)
+    unpad(uc, 24); out(uc)
+    check("  let go: the loop ends", lk()[2] == 0, lk())
+    uc.mem_write(tr, bytes(1)); out(uc)
+    scrub_off(uc)
+
+
+def lock_test():
+    """A338: a cue pad down + a Shift tap locks its loop; it goes on without the pad and outside the scrub; a held track button shows its view"""
+    cues = R.get("cues", {})
+    if not (cues.get("lock") or cues.get("track_peek")):
+        return
+    ENG, LOCATE, O_SCR = 0x2003C380, 0x08034082, 424
+    CR = int(R["cues"]["ram"], 16)
+    PEND, HPAD, LAT, LOCK = 4, 7, 44, 47
+    uc = ET.setup(open(sys.argv[2], "rb").read(), open(sys.argv[3], "rb").read())
+    btns, rels, locs = [], [], []
+    def stub(log=None):
+        def f(u, a, n, d):
+            if log is not None:
+                log.append(u.reg_read(UC_ARM_REG_R1))
+            u.reg_write(UC_ARM_REG_R0, 0); u.reg_write(UC_ARM_REG_PC, u.reg_read(UC_ARM_REG_LR))
+        return f
+    uc.hook_add(UC_HOOK_CODE, stub(btns), None, PREV["prev_btn"], PREV["prev_btn"] + 1)
+    uc.hook_add(UC_HOOK_CODE, stub(rels), None, PREV["prev_rel"], PREV["prev_rel"] + 1)
+    for k in ("prev_knob", "prev_out", "prev_pad", "prev_padrel"):
+        uc.hook_add(UC_HOOK_CODE, stub(), None, PREV[k], PREV[k] + 1)
+    uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: (locs.append(u.reg_read(UC_ARM_REG_R1)), u.reg_write(UC_ARM_REG_PC, u.reg_read(UC_ARM_REG_LR))),
+                None, LOCATE, LOCATE + 1)
+    uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: u.reg_write(UC_ARM_REG_PC, 0x0803FC22 | 1), None, 0x0803FC1C, 0x0803FC1D)
+    tr = ptr(uc, 0x200122B0, 0)
+    def setpos(p_): uc.mem_write(ptr(uc, u32(uc, ENG + 0x90), 0), struct.pack("<I", p_))
+    def later(ms): uc.mem_write(HAL_TICK, struct.pack("<I", u32(uc, HAL_TICK) + ms))
+    def rl(i): call(uc, C.BTN_RELEASE, C.CTRL, i)
+    def scr(): return b8(uc, SLOT + O_SCR)
+    def lat(): return b8(uc, CR + LAT) == 1 and scr() == 1
+    def lk(): return b8(uc, CR + LOCK), b8(uc, CR + HPAD), b8(uc, CR + PEND)
+    def shift_tap(): btn(uc, 27); rl(27)
+    def at(n):
+        setpos(6 * n)
+        for k in range(8):
+            ps = u32(uc, ENG + 0x30 + 4 * k)
+            uc.mem_write(ptr(uc, ps, 0), bytes(1)); uc.mem_write(ptr(uc, ps, 1), bytes([n % 12]))
+    def pulse(p_):
+        setpos(p_); uc.mem_write(ENG + 0xA4, bytes(1)); uc.mem_write(ENG + 0xA8, bytes(4))
+        clk = u32(uc, ENG + 0x14); call(uc, u32(uc, u32(uc, clk) + 0x14), clk); ps_ = uc.reg_read(UC_ARM_REG_R0)
+        call(uc, LB["c_gx_enl"], ENG, ps_, 0)
+    def song(steps):                                     # every track: one pattern of this many steps
+        for k in range(8):
+            uc.mem_write(u32(uc, u32(uc, 0x2003D2FC + 0x84 + 4 * k) + 4) + 0x100, bytes([steps - 1, 0]))
+    def latch():
+        uc.mem_write(ptr(uc, u32(uc, C.CTRL + 0xC), 0), b"\x01")
+        scrub_on(uc); rl(17)
+    song(12)
+    uc.mem_write(tr, bytes(1)); at(2)
+    latch()
+    PAT = R["cues"].get("pat")
+    QUARTER, ONCE = (19 if PAT else 20), 16
+    pad(uc, QUARTER); unpad(uc, QUARTER)
+    pad(uc, 24); unpad(uc, 24)                           # cue 1 on song step 3 (pulse 12), stopped
+    if cues.get("lock"):
+        uc.mem_write(tr, bytes([1])); locs.clear()
+        setpos(40); pad(uc, 24)
+        shift_tap()
+        check("lock: cue 1 held (1/4), a Shift tap: locked, the scrub stays", lk()[0] == 1 and lat(), (lk(), lat()))
+        unpad(uc, 24)
+        check("  cue 1 let go: still locked, its jump still waits", lk() == (2, 1, 1), lk())
+        o1 = out(uc)
+        check("  pad 25 purple (the stock's pulse)", o1[24] & 0x00FF00 == 0 and 0 < o1[24] >> 16 < o1[24] & 0xFF, hex(o1[24]))
+        pulse(46); pulse(47); pulse(34); pulse(35)
+        check("  the jump at 48, then the loop at 36 without the pad", locs == [12, 12], locs)
+        shift_tap()
+        check("  a Shift tap with no cue down: the scrub closes, the loop stays locked", not lat() and lk() == (2, 1, 1), (lat(), lk()))
+        out(uc); pulse(34); pulse(35)
+        check("  outside the scrub: it still loops", locs == [12, 12, 12] and lk()[0] == 2, (locs, lk()))
+        uc.mem_write(tr, bytes(1)); out(uc); out(uc)
+        check("  playback stopped: the lock ends", lk()[:2] == (0, 0), lk())
+        uc.mem_write(tr, bytes([1])); latch(); locs.clear()
+        setpos(40); pad(uc, 24); shift_tap(); unpad(uc, 24)
+        pad(uc, 24); unpad(uc, 24)
+        pulse(46); pulse(47); out(uc)
+        check("a tap on the locked cue: the loop ends, no jump, playback goes on", lk() == (0, 0, 0) and locs == [], (lk(), locs))
+        pad(uc, 25); unpad(uc, 25)                       # cue 2 on the scanner's step
+        setpos(40); pad(uc, 24); shift_tap(); unpad(uc, 24); locs.clear()
+        pad(uc, 25); unpad(uc, 25)
+        check("locked, a tap on another cue: the lock ends, that cue's jump waits", lk()[0] == 0 and b8(uc, CR + PEND) == 1, lk())
+        if cues.get("pulse"):
+            seen, idle = set(), set()
+            for _ in range(4):
+                later(64); o_ = out(uc); seen.add(o_[25]); idle.add(o_[24])
+            check("  the waiting cue pulses green (no dark frame); cue 1 steady green", len(idle) == 1 and pulsed(seen, next(iter(idle))),
+                  ([hex(x) for x in seen], [hex(x) for x in idle]))
+        pad(uc, 24); pad(uc, 24); unpad(uc, 24)          # cancel; a clean state
+        pad(uc, ONCE); unpad(uc, ONCE); out(uc)
+        setpos(40); pad(uc, 24); shift_tap(); unpad(uc, 24)
+        check("at once: a Shift tap with the cue down does not lock and does not close the scrub", lk()[0] == 0 and lat(), (lk(), lat()))
+        pad(uc, QUARTER); unpad(uc, QUARTER)
+        if cues.get("lock_go"):                          # A340: a view button with a cue held locks the loop and goes
+            locs.clear(); setpos(40); pad(uc, 24)
+            btns.clear(); btn(uc, 9)
+            check("lock-go: cue 1 held, Note pressed: locked, its view (the scrub hidden)", lk()[0] == 2 and scr() == 0 and btns == [9], (lk(), scr(), btns))
+            rl(9); unpad(uc, 24); out(uc)
+            check("  Note tapped: the scrub ends, the loop stays locked", b8(uc, CR + LAT) == 0 and lk() == (2, 1, 1), (b8(uc, CR + LAT), lk()))
+            pulse(46); pulse(47); pulse(34); pulse(35)
+            check("  it jumps (48) and loops (36) without the pad", locs == [12, 12], locs)
+            uc.mem_write(tr, bytes(1)); out(uc); out(uc); uc.mem_write(tr, bytes([1])); latch()
+            setpos(40); pad(uc, ONCE); unpad(uc, ONCE); pad(uc, 24); btn(uc, 9)
+            check("  at once: no lock", lk()[0] == 0, lk())
+            rl(9); unpad(uc, 24); latch(); pad(uc, QUARTER); unpad(uc, QUARTER)
+        # the song gets shorter while locked (as when one scene is chosen from a chain)
+        song(12); locs.clear(); setpos(40); pad(uc, 24); shift_tap(); unpad(uc, 24)
+        pulse(46); pulse(47); song(8); out(uc)
+        pulse(34); pulse(35); out(uc)
+        check("song 12 -> 8 steps, cue on step 3: the loop goes on in the shorter song", locs == [12, 12] and lk()[0] == 2, (locs, lk()))
+        pad(uc, 24); unpad(uc, 24); out(uc)
+        song(12); pad(uc, 31); unpad(uc, 31)             # cue 8 on the scanner's step
+        cue8 = struct.unpack("<H", uc.mem_read(tail(uc) + R["cues"]["off"] + 4 + 14, 2))[0]
+        locs.clear(); setpos(40); pad(uc, 31); shift_tap(); unpad(uc, 31)
+        pulse(46); pulse(47); song(4); out(uc)
+        for p_ in range(0, 24 * 4):
+            pulse(p_ % 24)
+        out(uc)
+        check(f"song 12 -> 4 steps, cue on step {cue8 + 1}: past the new end, the loop and the lock end", lk()[0] == 0 and b8(uc, CR + PEND) == 0, (locs, lk()))
+        song(12); uc.mem_write(tr, bytes(1)); out(uc)
+    if cues.get("track_peek"):
+        if not lat():
+            latch()
+        btns.clear(); rels.clear()
+        held(uc, 2, 1); btn(uc, 2); out(uc)
+        check("track 3 pressed in the scrub: selected (to the stock), the scrub stays", btns == [2] and lat(), (btns, lat()))
+        later(200); out(uc)
+        check("  at 0.2 s: still the scrub", lat())
+        later(200); out(uc)
+        check("  at 0.4 s: the track's view (the scrub hidden), still latched", scr() == 0 and b8(uc, CR + LAT) == 1)
+        held(uc, 2, 0); rl(2); out(uc)
+        check("  let go: the scrub again, the release to the stock", lat() and rels == [2], (lat(), rels))
+        btns.clear(); rels.clear()
+        held(uc, 4, 1); btn(uc, 4); later(100); out(uc); held(uc, 4, 0); rl(4); out(uc)
+        check("track 5 tapped: selected, the scrub stays", lat() and btns == [4] and rels == [4], (btns, rels))
+        held(uc, 1, 1); btn(uc, 1); later(400); out(uc); held(uc, 1, 0); out(uc)
+        check("track 2 held, let go before its release comes: the scrub again", lat(), lat())
+        rl(1)
+    scrub_off(uc)
+
+
+def nodup_test():
+    """A339: in the scrub, Shift + Duplicate never reaches the mutate code, and Duplicate shows no Shift hint"""
+    if not R.get("cues", {}).get("no_mutate"):
+        return
+    CR, O_SCR, LAT = int(R["cues"]["ram"], 16), 424, 44
+    uc = ET.setup(open(sys.argv[2], "rb").read(), open(sys.argv[3], "rb").read())
+    btns, rels, HINT = [], [], 0x205020
+    def stub(log=None, led=False):
+        def f(u, a, n, d):
+            if log is not None:
+                log.append(u.reg_read(UC_ARM_REG_R1))
+            if led:                                      # the mutate code's Shift hint on Duplicate (LED 56)
+                u.mem_write(OUT + 4 * 56, struct.pack("<I", HINT))
+            u.reg_write(UC_ARM_REG_R0, 0); u.reg_write(UC_ARM_REG_PC, u.reg_read(UC_ARM_REG_LR))
+        return f
+    uc.hook_add(UC_HOOK_CODE, stub(btns), None, PREV["prev_btn"], PREV["prev_btn"] + 1)
+    uc.hook_add(UC_HOOK_CODE, stub(rels), None, PREV["prev_rel"], PREV["prev_rel"] + 1)
+    uc.hook_add(UC_HOOK_CODE, stub(led=True), None, PREV["prev_out"], PREV["prev_out"] + 1)
+    for k in ("prev_knob", "prev_pad", "prev_padrel"):
+        uc.hook_add(UC_HOOK_CODE, stub(), None, PREV[k], PREV[k] + 1)
+    uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: u.reg_write(UC_ARM_REG_PC, 0x0803FC22 | 1), None, 0x0803FC1C, 0x0803FC1D)
+    def rl(i): call(uc, C.BTN_RELEASE, C.CTRL, i)
+    def lat(): return b8(uc, CR + LAT) == 1 and b8(uc, SLOT + O_SCR) == 1
+    uc.mem_write(ptr(uc, u32(uc, C.CTRL + 0xC), 0), b"\x01")
+    held(uc, 27, 1); scrub_on(uc); held(uc, 27, 0); rl(17); rl(27); btns.clear(); rels.clear()
+    check("the scrub latched with the Shift button (not sticky Shift)", lat() and b8(uc, CR + 63) == 0, b8(uc, CR + 63))
+    held(uc, 27, 1); o = out(uc)
+    check("scrub, Shift held: Duplicate dark (no mutate hint)", o[56] == 0, hex(o[56]))
+    btn(uc, 24); held(uc, 24, 1); o = out(uc); held(uc, 24, 0); rl(24)
+    check("  Shift + Duplicate: nothing to the mutate code, the scrub stays", btns == [] and rels == [] and lat() and o[56] == 0, (btns, rels, lat()))
+    check("  Duplicate's down bit clear after its release", not u32(uc, C.CTRL + 0xA0) >> 24 & 1)
+    held(uc, 27, 0); o = out(uc)
+    check("  Shift let go: Duplicate's light is the other layers' again", o[56] == HINT, hex(o[56]))
+    btn(uc, 24); rl(24)
+    check("  Duplicate alone: to the stock as before (its view; a tap leaves the scrub)", btns == [24] and not lat(), (btns, lat()))
+    held(uc, 27, 1); o = out(uc); held(uc, 27, 0)
+    check("outside the scrub, Shift held: the mutate hint stays", o[56] == HINT, hex(o[56]))
+
+
+def arm_test():
+    """A340: stopped, a cue tap moves the playhead there and arms Play: the next plain Play starts there; the same cue again disarms"""
+    if not R.get("cues", {}).get("arm"):
+        return
+    ENG, LOCATE, O_SCR = 0x2003C380, 0x08034082, 424
+    CR = int(R["cues"]["ram"], 16)
+    OWN, LAT, CARM = 45, 44, 72
+    uc = ET.setup(open(sys.argv[2], "rb").read(), open(sys.argv[3], "rb").read())
+    btns, rels, locs = [], [], []
+    def shift_now(u):
+        st_ = u32(u, C.CTRL + 0xC)
+        return b8(u, u32(u, st_ + 0xC + 4 * (u32(u, st_ + 4) & 1)))
+    def take(log):
+        def f(u, a, n, d):
+            if log is not None:
+                log.append((u.reg_read(UC_ARM_REG_R1), shift_now(u)))
+            u.reg_write(UC_ARM_REG_R0, 0); u.reg_write(UC_ARM_REG_PC, u.reg_read(UC_ARM_REG_LR))
+        return f
+    uc.hook_add(UC_HOOK_CODE, take(btns), None, PREV["prev_btn"], PREV["prev_btn"] + 1)
+    uc.hook_add(UC_HOOK_CODE, take(rels), None, PREV["prev_rel"], PREV["prev_rel"] + 1)
+    for k in ("prev_knob", "prev_out", "prev_pad", "prev_padrel"):
+        uc.hook_add(UC_HOOK_CODE, take(None), None, PREV[k], PREV[k] + 1)
+    uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: (locs.append(u.reg_read(UC_ARM_REG_R1)), u.reg_write(UC_ARM_REG_PC, u.reg_read(UC_ARM_REG_LR))),
+                None, LOCATE, LOCATE + 1)
+    uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: u.reg_write(UC_ARM_REG_PC, 0x0803FC22 | 1), None, 0x0803FC1C, 0x0803FC1D)
+    tr = ptr(uc, 0x200122B0, 0)
+    def setpos(p_): uc.mem_write(ptr(uc, u32(uc, ENG + 0x90), 0), struct.pack("<I", p_))
+    def later(ms): uc.mem_write(HAL_TICK, struct.pack("<I", u32(uc, HAL_TICK) + ms))
+    def rl(i): call(uc, C.BTN_RELEASE, C.CTRL, i)
+    def lat(): return b8(uc, CR + LAT) == 1 and b8(uc, SLOT + O_SCR) == 1
+    def carm(): return b8(uc, CR + CARM)
+    for k in range(8):
+        uc.mem_write(u32(uc, u32(uc, 0x2003D2FC + 0x84 + 4 * k) + 4) + 0x100, bytes([11, 0]))
+    uc.mem_write(tr, bytes(1)); setpos(12)
+    for k in range(8):
+        ps = u32(uc, ENG + 0x30 + 4 * k)
+        uc.mem_write(ptr(uc, ps, 0), bytes(1)); uc.mem_write(ptr(uc, ps, 1), bytes([2]))
+    uc.mem_write(ptr(uc, u32(uc, C.CTRL + 0xC), 0), b"\x01")
+    held(uc, 27, 1); scrub_on(uc); held(uc, 27, 0); rl(17); rl(27); out(uc)
+    pad(uc, 24); unpad(uc, 24)                           # cue 1 on step 3 (pulse 12)
+    knob(uc, 0, 8); out(uc)                              # the playhead on
+    btns.clear(); rels.clear(); locs.clear()
+    pad(uc, 24); unpad(uc, 24); out(uc)
+    check("stopped, a cue tap: the playhead to the cue (12), cue 1 armed", locs[-1:] == [12] and carm() == 1 and lat(), (locs, carm()))
+    seen = set()
+    for _ in range(4):
+        later(64); seen.add(out(uc)[24])
+    if R["cues"].get("pulse"):
+        check("  the armed cue pulses green", pulsed(seen, scl(palc(uc, 0x7D), full_now(uc))), [hex(x) for x in seen])
+    else:
+        check("  the armed cue blinks", 0 in seen and len(seen) == 2, [hex(x) for x in seen])
+    btn(uc, 17)
+    check("  plain Play: the stock's Shift + Play (from the playhead), the arm cleared, the scrub stays",
+          btns == [(17, 1)] and rels == [(17, 1)] and carm() == 0 and lat() and shift_now(uc) == 0, (btns, rels, carm(), lat()))
+    rl(17)
+    check("  Play let go: kept from the stock, its down bit clear", rels == [(17, 1)] and b8(uc, CR + OWN) == 0 and not u32(uc, C.CTRL + 0xA0) >> 17 & 1,
+          (rels, b8(uc, CR + OWN)))
+    knob(uc, 0, 4); out(uc); btns.clear(); rels.clear(); locs.clear()
+    pad(uc, 24); unpad(uc, 24); pad(uc, 24); unpad(uc, 24); out(uc)
+    check("the same cue tapped again: disarmed, the playhead stays on the cue", carm() == 0 and locs == [12], (carm(), locs))
+    btn(uc, 17); rl(17)
+    check("  plain Play: the stock's own Play (from the beginning)", btns == [(17, 0)] and rels == [(17, 0)], (btns, rels))
+    pad(uc, 24); unpad(uc, 24); out(uc)
+    knob(uc, 0, 4); out(uc)
+    check("armed, then K1 moves the playhead: disarmed", carm() == 0, carm())
+    pad(uc, 24); unpad(uc, 24); out(uc); uc.mem_write(tr, bytes([1])); out(uc)
+    check("armed, then playback runs: disarmed", carm() == 0, carm())
+    uc.mem_write(tr, bytes(1)); out(uc)
+    if R["cues"].get("pulse"):
+        lit = out(uc)[24]
+        pad(uc, 2); seen = set()
+        for _ in range(4):
+            later(64); seen.add(out(uc)[24])
+        check("the step of cue 1 held (pad 3): its slot pulses green (no dark frame)", pulsed(seen, lit), (hex(lit), [hex(x) for x in seen]))
+        unpad(uc, 2); out(uc)
     scrub_off(uc)
 
 
@@ -2704,6 +3269,13 @@ def main():
     pass_test()
     tap_test()
     bar_punch_test()
+    pat_test()
+    swap_test()
+    clock_test()
+    lock_test()
+    nodup_test()
+    arm_test()
+    save_loop_test()
     chase_test()
     sync_test()
     down_test()

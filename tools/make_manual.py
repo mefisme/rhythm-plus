@@ -5,7 +5,7 @@ import re
 from html import escape
 from pathlib import Path
 
-FIRMWARE = "A329"
+FIRMWARE = "A342"
 OUT = Path(__file__).resolve().parents[1] / "manual" / "rhythm_plus_manual.html"
 
 GRAD = ["ffc866", "ffd966", "fff766", "e5ff66", "c7ff66", "a6ff66", "87ff66", "66ff66"]   # the probability page's colours
@@ -369,8 +369,8 @@ def scrub():
     """Latched: K1 green, K2 blue, K3 the scanner, K4 the timing's colour, K5 sound; pads 17-24 the timing, 25-32 cues; Shift green; tracks green"""
     bar = (0x404040, 0xFFC866, 0xFFD966, 0xFFF766, 0xE5FF66, 0xC7FF66, 0xA6FF66, 0x66FF66)
     c = {f"i{60 + k}": 0 for k in range(8)}
-    c.update(i60=0x00FF00, i61=0x0040FF, i62=0x403219, i63=0xA6FF66, i64=0x00FF00)
-    c.update({f"i{16 + i}": v if i == 6 else (v >> 2) & 0x3F3F3F for i, v in enumerate(bar)})
+    c.update(i60=0x00FF00, i61=0x0040FF, i62=0x403219, i63=0xC7FF66, i64=0x00FF00)
+    c.update({f"i{16 + i}": v if i == 5 else (v >> 2) & 0x3F3F3F for i, v in enumerate(bar)})
     c.update({f"i{p}": 0x66FF66 if p in (24, 25) else 0x403219 for p in range(24, 32)})
     c.update({f"i{32 + t}": 0x00FF00 if t == 0 else 0x004000 for t in range(8)})
     c.update(i59=0x00FF00)
@@ -485,7 +485,8 @@ to save with the default settings. Internal pack projects keep their RP_ files o
 new features sit on top. This manual shows only what Rhythm Plus adds. For everything else, read Novation's Circuit Rhythm User Guide.</p>
 <h3>1. Back up the SD card</h3>
 <p>Open the Rhythm Plus app (rhythm_plus_app.html) in Chrome or Edge. Its Backup page copies the packs and the RP_AUTO and RP_INTERNAL folders
-to the computer and checks the copy. Open the card's top folder, so that the app sees all three. Restore puts a backup back on the card.</p>
+to the computer and checks the copy. Press Choose SD card and choose the card's top folder, so that the app sees all three, or press
+Connect over USB to back up from the unit. Restore puts a backup back on the card; it needs the card in the computer.</p>
 <h3>2. Install or update</h3>
 <ol class="steps"><li>In the app, open the Firmware page and choose a build: Stable is tested on the unit, In development is the newest.</li>
 <li>Download Circuit Rhythm 2.0.1 (5706) from Novation and drop it on the page. The page adds the chosen build to it.</li>
@@ -524,7 +525,7 @@ to the computer and checks the copy. Open the card's top folder, so that the app
         ["RP_AUTO", "The SD card folder that keeps Rhythm Plus files of deleted projects and packs (chapter 21)."],
         ["RP_INTERNAL", "The SD card folder that holds the RP_ files of the internal pack's projects (see the cover)."],
         ["Scan", "Moves the start of each note through the sample (chapter 15)."],
-        ["Scrub", f"Hold {SH} + {PL} for 0.5 s, then turn K1: moves the playhead step by step (chapter 20)."],
+        ["Scrub", f"Hold {SH} + {PL} for 1/3 s, then turn K1: moves the playhead step by step (chapter 20)."],
         ["Seed", "The start number of a track's random choices in a mutate. The same seed and settings give the same list (chapter 3)."],
         ["Settings", "Pads 17-24 of a page: its on/off and mode choices. Hold the page pad to open them (chapter 11)."],
         ["Step Mutate", "Changes the steps of the selected track's pattern: notes, velocities, gates and more (chapter 7)."],
@@ -1267,51 +1268,61 @@ Hold {CL} and turn a control until it stops: left sets 0, right sets full. With 
     pages.append(page(f"""
 <div class="eyebrow">Chapter 20</div><h2>The playhead scrub</h2>
 <p class="use">Use it to find a step by ear, or to step through a pattern while you edit it.</p>
-<p>Hold {SH} + {PL} for 0.5 s: the scrub opens and stays on until you leave it (see Leave and look). A shorter tap does what
+<p>Hold {SH} + {PL} for 1/3 s: the scrub opens and stays on until you leave it (see Leave and look). A shorter tap does what
 {SH} + {PL} normally does. In the scrub, K1 moves the playhead, K2 sets how fast K1 moves, K3 moves the cue scanner, K4 steps through the cue
 timing on pads 18-24 and K5 sets if you hear the steps while playback is stopped. K6-K8 are dark. {SH} pulses green.</p>
 {table(["Do this", "Result"], [
         ["Turn K1", "The playhead moves one step for each 2 clicks (K2 changes this), at once: right goes forward, left goes back. It moves through the scene chain that plays. With one scene, it moves through that scene's longest pattern chain. The cue scanner comes back to the playhead."],
         ["Turn K2", "Sets K1's speed: 1 to 8 clicks for each step (default 2). 4 clicks change it by one. Right is faster. For 2 s, pads 17-24 show it in blue: one bright pad for each click. The project saves it."],
-        ["Turn K5", "Right: you hear each step that you turn to while playback is stopped; K5 is green (default). Left: no sound; K5 is red. While playback runs, you always hear it."],
+        ["Turn K5", "Right: you hear each step that you turn to while playback is stopped, until 120 ms after the last turn; K5 is green (default). Left: no sound; K5 is red. While playback runs, you always hear it."],
         ["Reach the first or last step", "Playback stops on that step. With K5 green, you hear the step. The playhead does not jump to the other end."],
         ["Keep turning past the first or last step", "That step plays again. The playhead stays on it."],
         ["Turn back from the first or last step", "The playhead moves back into the chain. If playback ran before it stopped there, it starts again. A scrub started while stopped stays stopped."],
         [f"Tap {SH} + {PL} in the scrub", "Playback starts from the playhead, also from the first or last step. A tap is shorter than 0.3 s, with no knob turn."],
-        [f"Tap {SH} + {PL} before 0.5 s", f"Outside the scrub: what {SH} + {PL} normally does. The scrub does not open."]])}
+        [f"Tap {SH} + {PL}, shorter than 1/3 s", f"Outside the scrub: what {SH} + {PL} normally does. The scrub does not open."]])}
 {figure(scrub(), f"The scrub: K1 green, K2 blue (K1's speed), K3 the scanner, K4 the timing's colour, K5 green (sound on). Pads 17-24 the cue timing (1 bar), pads 25 and 26 hold cues. {SH} and the track buttons are green.")}
 """))
 
     pages.append(page(f"""
-<div class="eyebrow">Chapter 20, continued</div><h2>Cues, range and sound</h2>
+<div class="eyebrow">Chapter 20, continued</div><h2>Cues</h2>
 <h3>Cues</h3>
 <p>Pads 25-32 are 8 cues: song steps that you can jump to while the scrub is on. Empty cue pads are dim amber, saved cues
 are green. The project saves the cues and the timing.</p>
 {table(["Do this", "Result"], [
-        ["Tap an empty cue pad", "It saves the scanner's step (or the playhead's) and goes green. The scanner then follows the playhead again."],
-        ["Turn K3", "The scanner moves one step for each 2 clicks, with no sound; playback does not change. K3 is bright while the scanner is away."],
+        ["Tap an empty cue pad", "Saves the scanner's step. The scanner follows the playhead again. Playing, hold it 1/4 s: it also loops from there, as a held saved cue."],
+        ["Turn K3", "Moves the scanner a step each 2 clicks. K3 is bright while it is away."],
         [f"Hold {CL}, turn K3", "The scanner goes back to the playhead and follows it again."],
-        ["Tap a step on pads 1-16", "The scanner goes there; the step does not change. Tap the white playhead step and the scanner follows it again. Hold a step with a cue: its slot flashes."],
-        ["Tap the amber scanner step", "Punch-in. Playing: a jump there at the next timing point (it blinks until then). Stopped: playback starts there. A hold only shows its cue."],
-        ["Tap pads 17-24", "Sets the timing of jumps and held-cue loops: pad 17 at once (white), then 1/32 to 2 bars (default 1 bar). 1 bar = one pass of the selected track's pattern; shorter timings count from its start."],
+        ["Tap a step on pads 1-16", "The scanner goes there; the step does not change. Tap the white playhead step and the scanner follows it again. Hold a step with a cue: its slot pulses."],
+        ["Tap the scanner's step", "Punch-in. Playing: it pulses, then jumps at the next timing point. Stopped: playback starts there, also on the playhead step. A hold shows its cue."],
+        ["Tap pads 17-24", "Sets the timing of jumps and held-cue loops: 17 at once (white); 18-23 1/16, 1/8, 1/4, 1/2, 1 bar (default), 2 bars; 24 one pass of the selected track's pattern. All count from the pattern's start."],
         ["Turn K4", "Moves the timing along pads 18-24 (4 clicks a step), never to at once. K4 has the chosen pad's colour. It also works during a loop."],
-        ["Tap a saved cue while playback runs", "The playhead jumps to the cue at the next point that pads 17-24 set, in time. The pad blinks until then: tap it again to cancel."],
-        ["Tap a saved cue while playback is stopped", f"The stop point moves to the cue. Tap {SH} + {PL} to start from there."],
-        ["Hold a saved cue while playback runs", "It jumps as a tap does, then goes back to the cue at the end of each timing length while you hold it. At once does not loop. Let go and playback goes on."],
+        ["Tap a saved cue while playback runs", "The playhead jumps to the cue at the next point that pads 17-24 set. The pad pulses until then: tap it again to cancel."],
+        ["Tap a saved cue while playback is stopped", f"The playhead moves to the cue and the pad pulses: {PL} starts from there. Tap it again: {PL} starts from the beginning again."],
+        ["Hold a saved cue while playback runs", "It jumps as a tap does, then loops back to the cue at each timing length while you hold it. At once does not loop. Let go: playback goes on."],
+        [f"Hold a saved cue, tap {SH} or a view button", "Locks its loop (the pad pulses purple); a view button also goes there. Let go: it loops on, on every page. Tap a cue or stop to end it."],
+        [f"Hold {SH}, tap a saved cue", "Replaces the cue with the scanner's step (or the playhead's). Playing, hold it 1/4 s: it also loops from there."],
         [f"Hold {CL}, tap a saved cue", f"Deletes the cue. While {CL} is held, saved cues are red."]])}
+<p>A held loop plays on from the cue and jumps back at each timing point. So hold a cue on a down beat: the bar plays to its end, then loops from the down beat.</p>"""))
+
+    pages.append(page(f"""
+<div class="eyebrow">Chapter 20, continued</div><h2>Lights, range and leaving</h2>
+<h3>Cue lights</h3>
+{table(["Light", "It means"], [
+        ["Cue pad dim amber", "Empty."],
+        ["Cue pad green", "Saved."],
+        ["Cue pad pulses green", "Its jump waits, it is armed for Play, or its step is held."],
+        ["Cue pad pulses purple", "Its loop is locked."],
+        [f"{SH} pulses green", "The scrub is on."],
+        [f"{SH} pulses purple", f"A held cue's loop waits: a {SH} tap locks it."]])}
 <h3>The range and the display</h3>
-<p>The scrub moves across step pages, patterns and scenes. Only the first and last step stop playback. Pads 1-16 show the
-selected track's steps on the scanner's page: the playhead white, the scanner amber, saved cues pulsing green (only in the part of the song that holds them). The scanner follows
-forward, reverse and ping-pong patterns (random as forward). A cue past the song end jumps to the last step. A timed jump
-takes the place of the step at its point: the old bar's first hit does not play. Every track takes its last automation value.</p>
+<p>The scrub moves across step pages, patterns and scenes; only the first and last step stop playback. Pads 1-16 show the
+selected track's steps on the scanner's page: the playhead white, the scanner amber, saved cues pulsing green, only in the part of the song that holds them. The scanner follows all play modes (random as forward).
+A cue past the song end jumps to the last step. A timed jump replaces its point's step. Every track takes its last automation value.</p>
 <h3>Leave and look</h3>
 <p>In the scrub, {PL} keeps its normal light. A {SH} + {PL} tap starts playback from the playhead, {PL} starts or stops, and the
-track buttons select tracks (no editor opens). With sticky Shift on, {PL} continues as {SH} + {PL} does. To leave, tap {SH} alone (shorter than 0.3 s),
-or tap any other button except Record and {CL}: it also does its job. Hold a button, or {SH} + a button, to see its view; let go
-and the scrub comes back.</p>
-<h3>Sound and effects</h3>
-<p>With K5 green, each step that you turn to sounds while playback is stopped, until 120 ms after the last turn.
-While you scrub, the FX track plays no effects from its steps, and the {SH} views do not open.</p>"""))
+track buttons select tracks (no editor opens). Hold one 1/3 s: its view and knobs until you let go. With sticky Shift on, {PL} continues as {SH} + {PL} does. To leave, tap {SH} alone (under 0.3 s, no cue held),
+or tap any other button except Record and {CL}: it also does its job. Hold a button (or {SH} + it): its view.</p>
+<p>In the scrub, the FX track plays no step effects, {SH} views stay shut and {SH} + {DU} does nothing.</p>"""))
 
     PR, SR = key("Projects"), key("Sample Rec")
     packs_cells = {i: lit(RED, DIM) for i in (5, 6, 9)}
@@ -1328,7 +1339,7 @@ while the unit plays, these pads do nothing.</p>
         [f"{DU} + tap an empty slot", "The project is copied there. The pad pulses green three times. The source is no longer chosen."],
         [f"{DU} + tap a slot that has a project", f"The pad pulses red: the project there will be replaced. Tap it again, with {DU} still held, to copy."],
         [f"{DU} + tap the source again", "The source is no longer chosen."],
-        [f"Let go of {DU}", "Nothing is chosen. To copy again, hold {DU} and tap the source again."]])}
+        [f"Let go of {DU}", f"Nothing is chosen. To copy again, hold {DU} and tap the source again."]])}
 <p>The project's Rhythm Plus settings go with it. The project that is loaded is never replaced: its pad shows red. The copy is
 the project as it was last saved.</p>
 <h3>A sample</h3>
@@ -1372,6 +1383,8 @@ when it stops.</p>
         ["Filter", "Blue", "MIDI In, but not the notes and controls on a channel that the unit listens on. Nothing from the unit."]])}
 <h3>USB merge: pad 23</h3>
 <p>Pad 23 green: MIDI In also goes to the computer over USB. Dim green: off.</p>
+<h3>Channel 16 for the next unit: pad 24</h3>
+<p>Pad 24 green: channel 16 from MIDI In is for the unit on the Thru jack. This unit ignores it, and Merge and Filter send it on. Dim green (default): off; channel 16 is this unit's project channel.</p>
 <h3>Clock</h3>
 <p>With Clock Tx on, the clock, start, stop and continue that come in on MIDI In do not go out of the Thru jack in Merge, or over USB.
 The unit sends its own clock. With Clock Rx also on, the unit follows the incoming clock, so its clock has the same tempo. With Clock Tx

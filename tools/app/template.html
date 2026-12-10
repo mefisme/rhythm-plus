@@ -307,7 +307,7 @@
 
   <!-- ======================================================== backup, restore, Plus files -->
   <section class="page" data-page="keep" hidden>
-    <div class="col cardline"><span id="keepCard"></span><button class="btn ghost" type="button" id="btnToCard"></button></div>
+    <div class="col cardline"><span id="keepCard"></span><button class="btn ghost" type="button" id="btnToCard"></button><button class="btn ghost" type="button" id="btnUsbKeep"></button><div id="keepState" class="note" style="flex-basis:100%"></div></div>
     <div class="cols">
     <section class="col">
       <div class="hd"><h3><span class="es">Copia de seguridad</span><span class="en">Back up</span></h3></div>
@@ -503,19 +503,20 @@ async function openCard(dir) {
               "This firmware does not move Rhythm Plus files over USB: a project with Plus settings copied to another pack loads without them. Install A0239 or newer, or use the card in the computer.") : "", old ? "warn" : "");
   await drawCard();
 }
-async function takeCardDir(dir) {
+async function takeCardDir(dir, at = "cardState") {
   if (!dir) return;
-  await work("cardState", async () => {
+  await work(at, async () => {
     if (dir.requestPermission && await dir.requestPermission({mode: "readwrite"}) !== "granted") throw Object.assign(new Error(), {name: "NotAllowedError"});
     await usbClose();
     await openCard(dir);
   }, {text: t("Abriendo la tarjeta…", "Opening the card…"), cancel: false});
 }
-$("btnFolder").onclick = async () => {
+async function chooseCard(at) {
   if (card.busy) return;
-  if (!window.showDirectoryPicker) { note("cardState", t("Este navegador no puede abrir carpetas: usa Chrome o Edge en un ordenador.", "This browser cannot open folders: use Chrome or Edge on a computer."), "bad"); return; }
-  try { await takeCardDir(await pickDir("readwrite")); } catch (e) { if (e.name !== "AbortError") note("cardState", cardErr(e), "bad"); }
-};
+  if (!window.showDirectoryPicker) { note(at, t("Este navegador no puede abrir carpetas: usa Chrome o Edge en un ordenador.", "This browser cannot open folders: use Chrome or Edge on a computer."), "bad"); return; }
+  try { await takeCardDir(await pickDir("readwrite"), at); } catch (e) { if (e.name !== "AbortError") note(at, cardErr(e), "bad"); }
+}
+$("btnFolder").onclick = () => chooseCard("cardState");
 for (const ev of ["dragenter", "dragover"]) $("cardBar").addEventListener(ev, e => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); $("cardBar").classList.add("over"); } });
 for (const ev of ["dragleave", "drop"]) $("cardBar").addEventListener(ev, () => $("cardBar").classList.remove("over"));
 $("cardBar").addEventListener("drop", async e => {          // a drive dropped here: the browser gives its top folder, which the picker may not offer
@@ -541,10 +542,10 @@ async function usbClose() {
   u.inp.onmidimessage = null;
   if (card.c && card.c.device) { card.c = null; for (const P of panes) P.pack = null; }
 }
-$("btnUsb").onclick = () => work("cardState", async () => {
+const usbToggle = at => work(at, async () => {
   if (card.usb) { progress(t("Desconectando el aparato…", "Disconnecting the unit…")); await usbClose(); await drawCard(); return; }
   if (!navigator.requestMIDIAccess) throw new Error("no-webmidi");
-  note("cardState", "");
+  note(at, "");
   progress(t("Conectando con el aparato por USB…", "Connecting to the unit over USB…"));
   const access = await navigator.requestMIDIAccess({sysex: true});
   const best = map => [...map.values()].filter(x => score(x.name) === 2)[0];
@@ -558,8 +559,10 @@ $("btnUsb").onclick = () => work("cardState", async () => {
   card.usb = {dev, inp, out};
   progress(t("Leyendo los packs del aparato…", "Reading the packs from the unit…"));
   await openCard(new RP.DevRoot(dev));
-  note("cardState", "");
+  note(at, "");
 }, {text: t("Conectando con el aparato por USB…", "Connecting to the unit over USB…"), cancel: false});
+$("btnUsb").onclick = () => usbToggle("cardState");
+$("btnUsbKeep").onclick = () => usbToggle("keepState");
 window.addEventListener("pagehide", () => { if (card.usb) card.usb.dev.closeNow(); });
 $("btnSend").addEventListener("click", () => { if (card.usb) { card.usb.dev.closeNow(); card.usb.inp.onmidimessage = null; card.usb = null; card.c = null; drawCard(); } }, true);
 
@@ -582,9 +585,9 @@ async function drawCard() {
   $("cardWhat").innerHTML = !c ? esc(t("Elige la tarjeta SD, suelta aquí su unidad, o conecta el aparato por USB.", "Choose the SD card, drop its drive here, or connect the unit over USB."))
     : c.device ? `<b>Circuit Rhythm</b> · USB · ${esc(unitBuild(c.rhythm.dev))} · ${c.packs.length} packs`
     : `<b>${esc(c.root ? c.root.name : c.rhythm.name)}</b> · ${c.packs.length} packs · RP_AUTO: ${c.autoDir ? (await c.auto()).size : t("no elegida", "not chosen")}`;
-  $("btnUsb").textContent = card.usb ? t("Desconectar USB", "Disconnect USB") : t("Conectar por USB", "Connect over USB");
+  $("btnUsb").textContent = $("btnUsbKeep").textContent = card.usb ? t("Desconectar USB", "Disconnect USB") : t("Conectar por USB", "Connect over USB");
   $("btnAuto").hidden = !c || c.device || !!c.autoDir || !!c.root;
-  $("keepCard").textContent = c ? (c.device ? "Circuit Rhythm · USB" : t("Tarjeta: ", "Card: ") + (c.root ? c.root.name : c.rhythm.name)) : t("Primero elige la tarjeta SD en la página Packs.", "First choose the SD card on the Packs page.");
+  $("keepCard").textContent = c ? (c.device ? "Circuit Rhythm · USB" : t("Tarjeta: ", "Card: ") + (c.root ? c.root.name : c.rhythm.name)) : t("Elige la tarjeta SD o conecta el aparato por USB.", "Choose the SD card or connect the unit over USB.");
   $("keepCard").className = c ? "" : "warn";
   $("btnToCard").textContent = c ? t("Cambiar", "Change") : t("Elegir la tarjeta SD", "Choose SD card");
   $("usbNote").hidden = !(c && c.device);
@@ -1054,7 +1057,7 @@ function showPage(name) {
   try { localStorage.setItem("rp-page", name); } catch (e) {}
 }
 for (const b of document.querySelectorAll("#nav button")) b.onclick = () => showPage(b.dataset.page);
-$("btnToCard").onclick = () => showPage("packs");
+$("btnToCard").onclick = () => chooseCard("keepState");
 showPage((() => { try { return localStorage.getItem("rp-page"); } catch (e) { return null; } })() || "fw");
 
 // ---- language: the installer's switch also redraws the card pages

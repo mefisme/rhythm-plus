@@ -1,0 +1,4 @@
+"""A332: A331 + cue timing pads 1/16, 1/8, 1/4, 1/2, 1 bar, 2 bars and the pattern (pad 24); no 1/32."""
+from build_a276 import build
+if __name__ == "__main__":
+    build("a332", ["--fill-dsp-gaps", "--filter-dsp-probe", "--pitch-dsp-probe", "--ring-dsp-probe", "--read-v11", "--scan-dsp-probe", "--midi-merge", "--clear-save", "--internal-plus", "--internal-keep", "--quantize", "--quantize-flash", "--scrub-any", "--scrub-knobs", "--scrub-lights", "--cues2", "--mm-gap", "--stretch-gap", "--k1-edge", "--cue-plus", "--cue-latch", "--latch-tap", "--cue-tune", "--cue-auto", "--cue-peek", "--cue-loop", "--cue-sync", "--cue-down", "--cue-k1", "--cue-speed", "--cue-home", "--cue-v3", "--cue-cols", "--cue-one", "--cue-pass", "--cue-tap", "--cue-home1", "--cue-bar", "--easy-gaps", "--ft-gap", "--sd-gap", "--cue-swap", "--latch-333", "--cue-pat", "--release"])

@@ -196,8 +196,53 @@ def install(img, report, base_addr):
     if os.environ.get('RH_CUE_BAR')=='1':
         assert defs.get('CUE_HOME1')
         defs.update(CUE_BAR=1, CUE_PUNCH=1)
+    if os.environ.get('RH_CUE_SWAP')=='1':
+        assert defs.get('CUE_BAR')
+        defs['CUE_SWAP']=1
+    if os.environ.get('RH_CUE_HOLD333')=='1':
+        assert defs.get('CUE_SWAP')
+        defs['CUE_HOLD333']=1
+    if os.environ.get('RH_CUE_PAT')=='1':
+        assert defs.get('CUE_HOLD333')
+        defs['CUE_PAT']=1
+    if os.environ.get('RH_CUE_HEADTAP')=='1':
+        assert defs.get('CUE_PAT')
+        defs['CUE_HEADTAP']=1
+    if os.environ.get('RH_CUE_OVER')=='1':
+        assert defs.get('CUE_HEADTAP')
+        defs['CUE_OVER']=1
+    if os.environ.get('RH_CUE_CLOCK')=='1':
+        assert defs.get('CUE_OVER')
+        defs['CUE_CLOCK']=1
+    if os.environ.get('RH_K1_CLOCK')=='1':
+        assert defs.get('CUE_CLOCK')
+        defs['CUE_K1CLK']=1
+    if os.environ.get('RH_CUE_LOCK')=='1':
+        assert defs.get('CUE_OVER') and not defs.get('CUE_CLOCK')
+        defs['CUE_LOCK']=1
+    if os.environ.get('RH_TRACK_PEEK')=='1':
+        assert defs.get('CUE_OVER')
+        defs['CUE_TPEEK']=1
+    if os.environ.get('RH_SCRUB_NODUP')=='1':
+        assert defs.get('CUE_LOCK')
+        defs['CUE_NODUP']=1
+    if os.environ.get('RH_CUE_ARM')=='1':
+        assert defs.get('CUE_NODUP')
+        defs['CUE_ARM']=1
+    if os.environ.get('RH_LOCK_GO')=='1':
+        assert defs.get('CUE_LOCK')
+        defs['CUE_LOCKGO']=1
+    if os.environ.get('RH_CUE_PULSE')=='1':
+        assert defs.get('CUE_ARM')
+        defs['CUE_PULSE']=1
+    if os.environ.get('RH_SAVE_LOOP')=='1':
+        assert defs.get('CUE_ARM') and defs.get('CUE_SWAP') and defs.get('CUE_LOCK')
+        defs['CUE_SAVELOOP']=1
+    if os.environ.get('RH_LOCK_HINT')=='1':
+        assert defs.get('CUE_LOCK')
+        defs['CUE_LHINT']=1
     instruction_map = []
-    code, labels = SM.compile_c(base_addr, defs, src=SRC if defs.get('CUE_COLS') else CUES_A310 if cues == '1' else SRC_A322, name="gfxmix", prefix="c_gx_", need=LABELS + ("c_gx_smread", "c_gx_smwrite", "c_gx_smsample"), max_code=0x6000, instruction_map=instruction_map)
+    code, labels = SM.compile_c(base_addr, defs, src=SRC if defs.get('CUE_COLS') else CUES_A310 if cues == '1' else SRC_A322, name="gfxmix", prefix="c_gx_", need=LABELS + ("c_gx_smread", "c_gx_smwrite", "c_gx_smsample"), max_code=0x6800, instruction_map=instruction_map)
     img += bytes([0xFF]) * (base_addr - rhbuild.BASE - len(img)) + code
     if defs.get('EDITOR_GUARD'):
         at=lab('tmenu','c_tmallowed')
@@ -229,7 +274,7 @@ def install(img, report, base_addr):
                                ("c_sm_fxwrite", "c_gx_smwrite", "bx lr|nop"),
                                ("c_sm_fxsample", "c_gx_smsample", "bx lr|nop")):
         rhbuild.patch(img, lab("stepmut", name), head, bw_ins(lab("stepmut", name), labels[target]))
-    report["gfxmix"] = dict(**({"scrub_any": True} if defs.get("SCRUB_ANY") else {}),**({"cues": dict(off=CUE_OFF, len=CUE_LEN, ram=hex(CUE_RAM), ram_len=24 if cues == "1" else 72 if defs.get("CUE_SYNC") else 64 if defs.get("CUE_PEEK") else 56 if defs.get("CUE_TUNE") else 52 if defs.get("LATCH_TAP") else 48 if defs.get("CUE_LATCH") else 44 if defs.get("CUE_PLUS") else 40, version=int(cues), n=16 if cues == "1" else 8, **({"k1_edge": True} if defs.get("K1_EDGE") else {}), **({"cue_plus": True} if defs.get("CUE_PLUS") else {}), **({"latch": True} if defs.get("CUE_LATCH") else {}), **({"latch_tap": True} if defs.get("LATCH_TAP") else {}), **({"tune": True} if defs.get("CUE_TUNE") else {}), **({"auto": True} if defs.get("CUE_AUTO") else {}), **({"peek": True} if defs.get("CUE_PEEK") else {}), **({"loop": True} if defs.get("CUE_LOOP") else {}), **({"sync": True} if defs.get("CUE_SYNC") else {}), **({"down": True} if defs.get("CUE_DOWN") else {}), **({"k1_slow": True} if defs.get("CUE_K1") else {}), **({"k1_speed": True} if defs.get("CUE_SPEED") else {}), **({"home": True} if defs.get("CUE_HOME") else {}), **({"v3": True} if defs.get("CUE_V3") else {}), **({"cols": True} if defs.get("CUE_COLS") else {}), **({"one": True} if defs.get("CUE_ONE") else {}), **({"pass": True} if defs.get("CUE_PASS") else {}), **({"tap": True} if defs.get("CUE_TAP") else {}), **({"home1": True} if defs.get("CUE_HOME1") else {}), **({"bar": True, "punch": True} if defs.get("CUE_BAR") else {}))} if defs.get("CUES") else {}),scrub_flag=hex(defs["SLOT"] + SCR_OFF),control_page=bool(defs.get('CPAGE')),mixer_shift=bool(defs.get('CPAGE_MIX')),overdub=bool(defs.get('GFX_OVERDUB')),native_edges=bool(defs.get('NATIVE_EDGES')),input_trace=bool(defs.get('INPUT_TRACE')),slot=hex(defs["SLOT"]), blk_off=BLK_OFF, blk_len=BLK_LEN, pk_off=PK_OFF, ps_off=PS_OFF, code=len(code) + len(st_code), cut=hex(GS.CUT),
+    report["gfxmix"] = dict(**({"scrub_any": True} if defs.get("SCRUB_ANY") else {}),**({"cues": dict(off=CUE_OFF, len=CUE_LEN, ram=hex(CUE_RAM), ram_len=24 if cues == "1" else 76 if defs.get("CUE_ARM") else 72 if defs.get("CUE_SYNC") else 64 if defs.get("CUE_PEEK") else 56 if defs.get("CUE_TUNE") else 52 if defs.get("LATCH_TAP") else 48 if defs.get("CUE_LATCH") else 44 if defs.get("CUE_PLUS") else 40, version=int(cues), n=16 if cues == "1" else 8, **({"k1_edge": True} if defs.get("K1_EDGE") else {}), **({"cue_plus": True} if defs.get("CUE_PLUS") else {}), **({"latch": True} if defs.get("CUE_LATCH") else {}), **({"latch_tap": True} if defs.get("LATCH_TAP") else {}), **({"tune": True} if defs.get("CUE_TUNE") else {}), **({"auto": True} if defs.get("CUE_AUTO") else {}), **({"peek": True} if defs.get("CUE_PEEK") else {}), **({"loop": True} if defs.get("CUE_LOOP") else {}), **({"sync": True} if defs.get("CUE_SYNC") else {}), **({"down": True} if defs.get("CUE_DOWN") else {}), **({"k1_slow": True} if defs.get("CUE_K1") else {}), **({"k1_speed": True} if defs.get("CUE_SPEED") else {}), **({"home": True} if defs.get("CUE_HOME") else {}), **({"v3": True} if defs.get("CUE_V3") else {}), **({"cols": True} if defs.get("CUE_COLS") else {}), **({"one": True} if defs.get("CUE_ONE") else {}), **({"pass": True} if defs.get("CUE_PASS") else {}), **({"tap": True} if defs.get("CUE_TAP") else {}), **({"home1": True} if defs.get("CUE_HOME1") else {}), **({"bar": True, "punch": True} if defs.get("CUE_BAR") else {}), **({"swap": True} if defs.get("CUE_SWAP") else {}), **({"hold_ms": 333} if defs.get("CUE_HOLD333") else {}), **({"pat": True} if defs.get("CUE_PAT") else {}), **({"headtap": True} if defs.get("CUE_HEADTAP") else {}), **({"over": True} if defs.get("CUE_OVER") else {}), **({"clock": True} if defs.get("CUE_CLOCK") else {}), **({"k1_clock": True} if defs.get("CUE_K1CLK") else {}), **({"lock": True} if defs.get("CUE_LOCK") else {}), **({"track_peek": True} if defs.get("CUE_TPEEK") else {}), **({"no_mutate": True} if defs.get("CUE_NODUP") else {}), **({"arm": True} if defs.get("CUE_ARM") else {}), **({"lock_go": True} if defs.get("CUE_LOCKGO") else {}), **({"pulse": True} if defs.get("CUE_PULSE") else {}), **({"save_loop": True} if defs.get("CUE_SAVELOOP") else {}), **({"lock_hint": True} if defs.get("CUE_LHINT") else {}))} if defs.get("CUES") else {}),scrub_flag=hex(defs["SLOT"] + SCR_OFF),control_page=bool(defs.get('CPAGE')),mixer_shift=bool(defs.get('CPAGE_MIX')),overdub=bool(defs.get('GFX_OVERDUB')),native_edges=bool(defs.get('NATIVE_EDGES')),input_trace=bool(defs.get('INPUT_TRACE')),slot=hex(defs["SLOT"]), blk_off=BLK_OFF, blk_len=BLK_LEN, pk_off=PK_OFF, ps_off=PS_OFF, code=len(code) + len(st_code), cut=hex(GS.CUT),
                             prev_s1=hex(prev_s1), prev_s4=hex(prev_s4), stubs=hex(st_base),
                             prev={k.lower(): hex(v) for k, v in prev.items()}, labels={k: hex(v) for k, v in labels.items()})
     report["gfxmix"]["instruction_map"] = instruction_map[0]
