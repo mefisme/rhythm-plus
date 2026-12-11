@@ -43,7 +43,6 @@
   .part + .part { border-top:1px solid var(--line); margin-top:16px; padding-top:16px; }
   .hd { display:flex; gap:10px; align-items:flex-start; margin-bottom:10px; }
   .hd h3 { font-size:1rem; margin:3px 0 4px; } .hd .sub { margin:0; }
-  .cardline { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 18px; font-size:.9rem; }
   .col { background:var(--panel); border:1px solid var(--line); border-radius:var(--r); padding:18px; }
   .sub { color:var(--dim); font-size:.88rem; margin:0 0 12px; }
 
@@ -307,7 +306,7 @@
 
   <!-- ======================================================== backup, restore, Plus files -->
   <section class="page" data-page="keep" hidden>
-    <div class="col cardline"><span id="keepCard"></span><button class="btn ghost" type="button" id="btnToCard"></button><button class="btn ghost" type="button" id="btnUsbKeep"></button><div id="keepState" class="note" style="flex-basis:100%"></div></div>
+    <div class="col cardbar"><div class="what"><span id="keepCard"></span><div id="keepState" class="note"></div></div><button type="button" class="btn ghost act" id="btnToCard"></button><button type="button" class="btn ghost act" id="btnUsbKeep"></button></div>
     <div class="cols">
     <section class="col">
       <div class="hd"><h3><span class="es">Copia de seguridad</span><span class="en">Back up</span></h3></div>
@@ -463,7 +462,7 @@ async function work(id, fn, {text = t("Trabajando…", "Working…"), cancel = t
 }
 // the progress row, in the top bar of the page in view, kept on screen while the work runs
 function busyShow(text) {
-  const page = document.querySelector(".page:not([hidden])"), bar = page && page.querySelector(".cardbar, .cardline"), b = $("busy");
+  const page = document.querySelector(".page:not([hidden])"), bar = page && page.querySelector(".cardbar"), b = $("busy");
   if (bar) { bar.appendChild(b); bar.classList.add("stuck"); } else { document.querySelector(".app").prepend(b); b.classList.add("stuck"); }
   b.hidden = false;
   progress(text);
