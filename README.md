@@ -6,6 +6,8 @@ Rhythm Plus is a custom firmware for musicians who make beats with samples, want
 
 Rhythm Plus is not affiliated with Novation or Focusrite. Novation and Focusrite do not endorse it.
 
+**[Open the Rhythm Plus app](https://mefisme.github.io/rhythm-plus/)** to install it, and see [Install](#install) for the steps.
+
 ## What it gives you
 
 - **Shape your samples.** Turn a sample into a granular texture, or stretch a loop so it stays in time at any tempo, with its pitch unchanged.
@@ -17,28 +19,56 @@ Rhythm Plus is not affiliated with Novation or Focusrite. Novation and Focusrite
 
 Rhythm Plus is a work in progress.
 
-- **Stable build (A0213):** tested on the device. Use this one to make music.
-- **Test build (A0233):** the newest features. It can have bugs.
+- **Stable build (A342):** tested on the device. Use this one to make music.
+- **In-development build:** the newest features, when the app offers one. It can have bugs.
 - **The [manual](manual/rhythm_plus_manual.pdf)** is a work in progress too. Some pages and drawings do not show the newest build yet.
 
 ## Risks
 
 - You install modified firmware at your own risk.
 - Make a full copy of the SD card (projects, packs and samples) on a computer before you install.
-- Rhythm Plus keeps some project settings in the `RP_AUTO` folder on the SD card. When you back up, copy the whole card with this folder. A backup made with Components may not include it.
+- Rhythm Plus keeps some project settings in its own files on the SD card: next to the projects, and in the `RP_AUTO` and `RP_INTERNAL` folders. When you back up, include these files. A backup made with Components may not include them.
 - Projects saved with Rhythm Plus are not tested on the official firmware.
-- A test build can have errors that damage stored projects or samples. Do not use a test build on important projects.
+- An in-development build can have errors that damage stored projects or samples. Do not use it on important projects.
 - Install Rhythm Plus only on a Circuit Rhythm.
 
 **Tip:** you can copy your SD card onto a second card and use the second card for Rhythm Plus. Your projects from the official firmware then stay as they are.
 
-## Get started
+## Install
 
-1. Back up your SD card.
-2. Install Rhythm Plus. An installer comes with the first release; until then, see [For developers](#for-developers).
-3. Read the [manual](manual/rhythm_plus_manual.pdf).
+You need:
 
-**Back to the official firmware:** use Novation Components. If the device does not start, hold **Sample Rec + Samples + Note** while you switch it on, then send the official firmware. Rhythm Plus does not change this start-up mode.
+- A Circuit Rhythm and its USB cable.
+- A computer with Chrome or Edge. Other browsers may not connect to the device.
+- The official firmware file, Circuit Rhythm 2.0.1 (5706). Download it from Novation: [circuitrhythm-firmware-5706.syx](https://components.novationmusic.com/api/v2/firmwares/169/file).
+
+Then:
+
+1. **Open the app:** [mefisme.github.io/rhythm-plus](https://mefisme.github.io/rhythm-plus/).
+2. **Back up the SD card.** Put the card in the computer. On the **Backup** page, press **Choose SD card** and choose the top folder of the card. Then press **Back up the card**. Put the card back in the Circuit Rhythm.
+3. **Choose the build.** On the **Firmware** page, choose the stable build and tick **I have backed up the SD card**.
+4. **Add the official firmware.** Drop the `.syx` file from Novation on the page. Wait for **ready and verified**.
+5. **Connect.** Connect the Circuit Rhythm over USB and turn it on. Close Novation Components. Press **Connect**, and allow MIDI access if the browser asks.
+6. **Install.** Press **Install**. When the app asks, press **Play** on the Circuit Rhythm. Do not disconnect it until it starts again.
+
+Next, read the [manual](manual/rhythm_plus_manual.pdf).
+
+**Update:** do the same steps with the new build.
+
+The app makes the firmware in your browser, from the official file that you give it. It does not upload your files, and it contains no Novation firmware.
+
+### Back to the official firmware
+
+In the app, choose **Official** and install it with the same steps. You can also use Novation Components.
+
+### If the device does not start
+
+1. Unplug it from power.
+2. Hold the power button for 15-30 seconds.
+3. Hold **Sample Rec + Samples + Note** while you turn it on.
+4. Install the stable or the official build with the app.
+
+Rhythm Plus does not change this start-up mode.
 
 ## Credits
 
@@ -76,14 +106,21 @@ You need Python 3.10 or newer and git.
 3. Build a version:
 
    ```bash
-   .venv/Scripts/python builds/build_a0213.py
+   .venv/Scripts/python builds/build_a342.py
    ```
 
-   The result is in `firmware/a0213/`: `rhythmplus-A0213.syx` (to send), `.bin` and `manifest.json`. The build is reproducible: the manifest records the SHA-256 of the result.
+   The result is in `firmware/a342/`: `rhythmplus-A342.syx` (to send), `.bin` and `manifest.json`. The build is reproducible: the manifest records the SHA-256 of the result.
 
-   Some modules are C. They need zig 0.13: set `RH_ZIG` to the path of `zig.exe` (default `buildtmp/zig-toolchain/ziglang/zig.exe`). The DSP code needs `DSPTOOL` (see Tests).
+   Some modules are C. They need zig 0.13: set `RH_ZIG` to the path of `zig.exe` (default `buildtmp/zig-toolchain/ziglang/zig.exe`). The DSP code needs `DSPTOOL` (see [Tests](#tests)).
 
-4. To install, `.venv/Scripts/python tools/make_app.py` makes the Rhythm Plus app, `tools/rhythm_plus_app.html`, from your builds. Open it in Chrome or Edge: its Firmware page installs a build, and its Packs and Backup pages manage the SD card.
+4. Make the app with your builds:
+
+   ```bash
+   .venv/Scripts/python tools/make_app.py
+   node tests/app_patch_test.mjs
+   ```
+
+   The first command writes the same page to `tools/rhythm_plus_app.html`, for your computer, and to `docs/index.html`, for the website. The second one checks that the page makes each build exactly. GitHub Pages publishes `docs/` from `main`, so a push of `docs/index.html` updates the website.
 
 #### Tests
 
@@ -93,7 +130,7 @@ The tests run the firmware in an emulator. They need:
 - A RAM dump of a Circuit Rhythm at `remix/stock/rhythm-ram-frd1-synced.bin`.
 
 ```bash
-DSPTOOL=PATH/TO/dsptool PYTHON=.venv/Scripts/python bash tests/run_all.sh a0213
+DSPTOOL=PATH/TO/dsptool PYTHON=.venv/Scripts/python bash tests/run_all.sh a342
 ```
 
 #### Update Circuit Remix's tools
@@ -110,11 +147,12 @@ Then rebuild and compare the SHA-256 with the manifests before you commit the ne
 
 | Folder | What it holds |
 |---|---|
-| `builds/` | The scripts for the stable and test builds, and the builds they start from. |
+| `builds/` | The scripts for the builds, and the builds they start from. |
 | `modules/` | The features: each module adds its code to the firmware. |
 | `tests/` | The emulator tests. |
 | `tools/` | Setup, and the tools that make the manual and the Rhythm Plus app. |
 | `manual/` | The user documentation. |
+| `docs/` | The website: the Rhythm Plus app. |
 | `firmware/` | The `manifest.json` of the builds that the builds and tests use. The `.syx` / `.bin` files stay on your computer. |
 | `remix/` | Circuit Remix (submodule): its build tools are used by the builds. |
 

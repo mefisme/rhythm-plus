@@ -95,14 +95,15 @@ function encodeSyx(img) {                               // protocol 0x731, produ
   msgs.push(Uint8Array.from([...H, 0x73, ...packBlock(pad.subarray(0, 32)), 0xF7]));
   return msgs;
 }
+__DZRC__
+// ops: [0, offset, length] copies from the official image, [1, base64] adds our bytes, [2, ops] adds a DSP program: its own patch, then packed
 function applyPatch(src, ops) {
-  let n = 0; for (const o of ops) n += o[0] === 0 ? o[2] : atob(o[1]).length;
-  const out = new Uint8Array(n); let p = 0;
-  for (const o of ops) {
-    if (o[0] === 0) { if (o[1] + o[2] > src.length) throw Error(t("parche fuera de rango", "patch out of range")); out.set(src.subarray(o[1], o[1] + o[2]), p); p += o[2]; }
-    else { const s = atob(o[1]); for (let i = 0; i < s.length; i++) out[p++] = s.charCodeAt(i); }
-  }
-  return out;
+  return concat(ops.map(o => {
+    if (o[0] === 2) return Uint8Array.from(DZRC.pack(applyPatch(src, o[1])));
+    if (o[0] === 1) return Uint8Array.from(atob(o[1]), c => c.charCodeAt(0));
+    if (o[1] + o[2] > src.length) throw Error(t("parche fuera de rango", "patch out of range"));
+    return src.subarray(o[1], o[1] + o[2]);
+  }));
 }
 async function sha256(buf) { const h = await crypto.subtle.digest("SHA-256", buf); return hex(new Uint8Array(h)).replace(/ /g, ""); }
 function concat(msgs) { let n = 0; for (const m of msgs) n += m.length; const u = new Uint8Array(n); let p = 0; for (const m of msgs) { u.set(m, p); p += m.length; } return u; }
@@ -147,6 +148,9 @@ async function prepare() {
   }
   if (!stockImg) return;
   const v = chosen;
+  $("verInfo").textContent = t("preparando…", "preparing…");
+  await new Promise(r => setTimeout(r, 30));               // the text shows before the packing holds the page
+  if (chosen !== v || !stockImg) return;
   try {
     if (v === "Oficial") { packets = stockSyx; $("verInfo").innerHTML = `<span class="ok">✔ ${t("listo", "ready")}</span>`; updateSend(); return; }
     const P = PATCHES[v]; const img = applyPatch(stockImg, P.ops);
