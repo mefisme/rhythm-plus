@@ -662,7 +662,7 @@
           "c_gr_menu_indicator": 134715146,
           "c_gr_track_views": 134733636
         },
-        "source_build_hash": "e3291dac5508a58e3b0755d55498d606db3a25399a31b9c32a9f0dcc078a485d",
+        "source_build_hash": "c51c702fbfcef5abddb3f1d0fa21e7c7b93b66f3392f9d01390dfe53926c9fe8",
         "code_sha256": "11d21d90156fa929eb353399547c88f827c68b82c27f778760d4e1926b93941e",
         "binary": "D:\\GitHub\\rhythm-plus\\buildtmp\\granular-owner-080785e0-pages-pad26-assign1\\kernel.bin",
         "scope": "Standalone granular ownership candidate; not firmware"
@@ -1730,7 +1730,7 @@
         "c_gx_tick_e": "0x8077ba0",
         "c_gx_s4_e": "0x8077bb2"
       },
-      "instruction_map": "buildtmp/gfxmix/876252b241ffd992.elf",
+      "instruction_map": "buildtmp/gfxmix/b494d820b5551df7.elf",
       "base": "0x8070440"
     },
     "upguard": {

@@ -241,8 +241,14 @@ def install(img, report, base_addr):
     if os.environ.get('RH_LOCK_HINT')=='1':
         assert defs.get('CUE_LOCK')
         defs['CUE_LHINT']=1
+    if os.environ.get('RH_UNDO')=='1':
+        assert defs.get('CUE_COLS')
+        defs['UNDO']=1
+    if os.environ.get('RH_TRACK_DUP')=='1':
+        assert defs.get('UNDO')
+        defs['TRACK_DUP']=1
     instruction_map = []
-    code, labels = SM.compile_c(base_addr, defs, src=SRC if defs.get('CUE_COLS') else CUES_A310 if cues == '1' else SRC_A322, name="gfxmix", prefix="c_gx_", need=LABELS + ("c_gx_smread", "c_gx_smwrite", "c_gx_smsample"), max_code=0x6800, instruction_map=instruction_map)
+    code, labels = SM.compile_c(base_addr, defs, src=SRC if defs.get('CUE_COLS') else CUES_A310 if cues == '1' else SRC_A322, name="gfxmix", prefix="c_gx_", need=LABELS + ("c_gx_smread", "c_gx_smwrite", "c_gx_smsample") + (("c_gx_stepfx",) if defs.get("UNDO") else ()) + (("c_gx_senddup",) if defs.get("TRACK_DUP") else ()), max_code=0x6800, instruction_map=instruction_map)
     img += bytes([0xFF]) * (base_addr - rhbuild.BASE - len(img)) + code
     if defs.get('EDITOR_GUARD'):
         at=lab('tmenu','c_tmallowed')

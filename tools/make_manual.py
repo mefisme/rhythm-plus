@@ -5,7 +5,7 @@ import re
 from html import escape
 from pathlib import Path
 
-FIRMWARE = "A342"
+FIRMWARE = "A355"
 OUT = Path(__file__).resolve().parents[1] / "manual" / "rhythm_plus_manual.html"
 
 GRAD = ["ffc866", "ffd966", "fff766", "e5ff66", "c7ff66", "a6ff66", "87ff66", "66ff66"]   # the probability page's colours
@@ -342,6 +342,23 @@ def advanced_setup():
                 callouts=[(56, "Duplicate: yellow = Merge"), (22, "Pad 23: USB merge", "L"), (49, "▶: leave Advanced Setup")])
 
 
+def duplicate_track():
+    """Duplicate held on a track view: track 3 is the source (green), track 7 is armed (red)"""
+    return grid({}, held=(56,), base={**IDLE, 34: lit("00ff00"), 38: lit(RED)},
+                callouts=[(56, "1. Hold Duplicate"), (34, "2. Tap the track\nto copy: green", "L"), (38, "3. Tap the track to\nreplace two times: red", "R")])
+
+
+def looper():
+    """a looper track's Sample view: 2 bars chosen, loop 1 plays, loop 2 is there, loop 3 records"""
+    white, track = "ffffff", "ff4e13"
+    cells = {i: lit(white, FULL if i == 17 else DIM) for i in range(16, 20)}
+    cells.update({i: lit(RED, VDIM) for i in range(27, 32)})
+    cells.update({24: lit(track), 25: lit(track, DIM), 26: lit(RED)})
+    marks = {16: "1", 17: "2", 18: "4", 19: "8", **{24 + i: str(i + 1) for i in range(8)}}
+    return grid(cells, marks=marks, rows={0: "Steps"},
+                callouts=[(17, "Loop length:\n2 bars", "L"), (24, "Loop 1 plays", "L"), (26, "Loop 3 records", "R")])
+
+
 def midi_chain():
     """keyboard -> MIDI In; the Thru jack -> the second unit"""
     box = lambda x, t: (f'<rect x="{x}" y="20" width="170" height="70" rx="10" fill="#f2f2f4" stroke="#16161a" stroke-width="2.5"/>'
@@ -420,7 +437,7 @@ figcaption { font-size: 9pt; color: var(--muted); margin-top: 1.5mm; }
 .gloss td:first-child { font-weight: 600; white-space: nowrap; }
 .help td:first-child { width: 38%; }
 .cover { display: flex; flex-direction: column; }
-.cover .mast { background: #18181b; color: #fff; margin: -15mm -17mm 6mm; padding: 18mm 17mm 10mm; }
+.cover .mast { background: #18181b; color: #fff; margin: -15mm -17mm 6mm; padding: 14mm 17mm 9mm; }
 .cover .mast .eyebrow { color: #8be0c4; }
 .cover .mast p { color: #c9c9d0; font-size: 12pt; }
 .toc { list-style: none; padding: 0; margin: 3mm 0; } .toc li { display: flex; justify-content: space-between; border-bottom: 1px dotted var(--line); padding: .4mm 0; }
@@ -444,7 +461,7 @@ def build():
 <div class="mast"><div class="eyebrow">Rhythm Plus firmware {FIRMWARE} · Circuit Rhythm</div>
 <h1>Rhythm Plus User Manual</h1>
 <p>Pattern and Step Mutate, the Track Parameter Editor with Granular, Filter, Pitch and Extras, time stretch, Grid FX sends,
-the FX track, the scrub, copying, MIDI Merge and quantize.</p></div>
+the FX track, the scrub, copying, MIDI Merge, quantize, undo and the looper.</p></div>
 <h3>Contents</h3>
 <ul class="toc">
 <li><span>Start here: back up, install, how to read this manual</span><span>@S@</span></li>
@@ -466,13 +483,15 @@ the FX track, the scrub, copying, MIDI Merge and quantize.</p></div>
 <li><span>14 · The Pitch page</span><span>@14@</span></li>
 <li><span>15 · The Extras page</span><span>@15@</span></li>
 <li><span>16 · Sample Mode</span><span>@16@</span></li>
-<li><span>17 · Resetting knobs and tracks</span><span>@17@</span></li>
+<li><span>17 · Resetting and duplicating tracks</span><span>@17@</span></li>
 <li><span>18 · Grid FX sends</span><span>@18@</span></li>
 <li><span>19 · The FX track and Shift controls</span><span>@19@</span></li>
 <li><span>20 · The playhead scrub</span><span>@20@</span></li>
 <li><span>21 · Copying projects and samples, deleting packs</span><span>@21@</span></li>
 <li><span>22 · MIDI Thru, Merge and USB merge</span><span>@22@</span></li>
 <li><span>23 · Quantize</span><span>@23@</span></li>
+<li><span>24 · Undo</span><span>@24@</span></li>
+<li><span>25 · The looper</span><span>@25@</span></li>
 <li><span>Help: problems and fixes</span><span>@H@</span></li>
 </ul>
 <div class="note">Rhythm Plus saves some project settings in a small RP_ file next to the project, in the pack's Sessions folder:
@@ -508,6 +527,7 @@ Connect over USB to back up from the unit. Restore puts a backup back on the car
 <div class="eyebrow">Glossary</div><h2>Words in this manual</h2>
 {table(["Word", "Meaning"], [
         ["Assignments", "On the Granular, Filter, Pitch and Extras pages: where a control gets an automation lane (chapter 11)."],
+        ["Duplicate a track", f"{DU} + track buttons: one track becomes a full copy of another (chapter 17)."],
         ["Extras", "The page with Ring Mod and Scan (chapter 15)."],
         ["Filter (MIDI)", "A Thru jack mode: MIDI In, without the channels that the unit listens on (chapter 22)."],
         ["Follow", "Stretch with no length chosen: the sample plays at its own speed, then stretches when the tempo changes (chapter 16)."],
@@ -516,6 +536,7 @@ Connect over USB to back up from the unit. Restore puts a backup back on the car
         ["Grid FX send", "How much of a track goes into Grid FX (chapter 18)."],
         ["Lane", "One of a track's 8 automation lanes, one for each Stock knob. A control of another page can record on a lane (chapter 11)."],
         ["Live", "A Mutate setting: a setting change is heard at once, while you are on the settings page (chapter 3)."],
+        ["Looper", "A track that records and plays 8 loops from its Sample View (chapter 25)."],
         ["Merge", "A Thru jack mode: MIDI In and the unit's own MIDI together (chapter 22)."],
         ["Mutate", "Pattern Mutate: each track gets a new play list of its own patterns, in a random order. Your patterns do not change (chapter 1)."],
         ["Page", "The set of controls on the knobs in the Track Parameter Editor: Stock, Granular, Filter, Pitch or Extras (chapter 9)."],
@@ -531,6 +552,7 @@ Connect over USB to back up from the unit. Restore puts a backup back on the car
         ["Step Mutate", "Changes the steps of the selected track's pattern: notes, velocities, gates and more (chapter 7)."],
         ["Stretch", "Time stretch: a sample plays over the length you choose, in time with the tempo (chapter 16)."],
         ["Track Parameter Editor", "Tap the selected track's button again: its knobs, steps and a value bar (chapter 9)."],
+        ["Undo", f"{CL} + {DU} on a track view: the pattern goes back to how it was before the last change (chapter 24)."],
         ["Wipe", f"{CL} + a track button: the track goes back to its defaults. Its steps and sample stay (chapter 17)."]], "gloss")}"""))
 
     pages.append(page(f"""
@@ -773,8 +795,8 @@ with the default settings and no mutate.</p>"""))
 <p class="use">Use it to vary one track's pattern, for example new velocities, notes or gates for a hi-hat line.</p>
 <p>Step Mutate changes the steps of the selected track's pattern: their notes, velocities, gates and more. It changes only the steps
 from the pattern's start step to its end step, so it works the same for 16 or 32 steps. Each track has its own settings.</p>
-<div class="note">Step Mutate changes the pattern itself. There is no undo. To keep the pattern as it is, duplicate it to an empty
-pattern on the Patterns View first, then mutate the copy.</div>
+<div class="note">Step Mutate changes the pattern itself. To get the pattern back, hold {CL} and tap {DU}: one mutate back for each tap
+(chapter 24). To keep both, duplicate the pattern to an empty one on the Patterns View first, then mutate the copy.</div>
 <h3>Quick start</h3>
 <ol class="steps">
 <li>Select a track: its Sample View or Note View shows.</li>
@@ -835,7 +857,7 @@ A little (1 of 4). At least one step changes. Steps with no note do not change.<
 <h3>Clear + a target pad</h3>
 <p>Hold {CL} on the settings page. The target pads turn dim red. Tap one: that part of each step with a note, from the start step
 to the end step, goes back to its default. The pad flashes red three times. Your settings and the targets' on or off do not
-change. There is no undo.</p>
+change. To get the values back, hold {CL} and tap {DU} (chapter 24).</p>
 {table(["Clear +", "Result"], [
         ["Note", "Every note back to the sample's own pitch"], ["Sample flip", "No flips: each step plays the track's sample"],
         ["Velocity", "Velocity 96"], ["Gate", "1 step"], ["Microsteps", "Each step keeps only its first hit"],
@@ -1085,7 +1107,8 @@ Pads 1 and 2 and the pitch knob change only the pitch.</p>
         ["17", "Granular on or off, as in the Track Parameter Editor. Green: on. Red: off. Granular on turns stretch off; pad 9 turns it back."],
         ["18", "Granular's mode, as in its settings. White: Triggered. Amber: Textured. Set it before or after Granular is on."],
         ["19", "Retrigger, shown with Textured: bright on, dim off. On: each note starts the texture again."],
-        ["20", "Scan length, as in Granular's settings (pad 20 there). White: the track's sample. Amber: each sample."]])}
+        ["20", "Scan length, as in Granular's settings (pad 20 there). White: the track's sample. Amber: each sample."],
+        ["30", "The looper on or off. Green: on. Red: off (chapter 25)."]])}
 <p>Follow (no length pad bright): the sample plays at its own speed at the tempo of the moment that Follow starts. When the tempo
 changes later, the sample stretches with it. The chosen length is bright and the other lengths are dim. A dim red pad is a length that the sample cannot reach: it
 would have to play more than 4 times slower or faster. The pads show this as soon as you choose the sample. A flipped step's sample gets the same length.
@@ -1099,6 +1122,7 @@ one time; in Gated mode it stops at the end of the note. Each track keeps its ow
 <p>You can turn stretch on and off while the sample plays. On: the sound goes on from where it is. Off: it goes on at the sample's own
 speed to the end of the note; the next note plays without stretch. Each change fades over about 5 ms, so it does not click.</p>
 <h3>Sample Mode on a Granular track</h3>
+<p>The lengths are for the sample that the pattern plays first: a flipped sample or a loop, else the track's sample.</p>
 <p>On a Granular track, pads 11-16 set Scan: the playhead moves through the part from K2 to K3 in that length, in time with the
 tempo. Tap the bright pad again and Scan goes back to its value from before. The sweeps stay in time, also when the tempo changes:
 each sweep ends on a whole number of its lengths, counted from bar 1. If you tap a pad part way through, the sweep ends at the next
@@ -1154,6 +1178,31 @@ pad. Use it to start a track again with a clean sound. To go back to the last sa
         ["Automation", "Deleted in all 8 patterns of the track"],
         ["The sample, the steps (with velocity, gate and probability), sample flips, pattern settings", "Kept"],
         ["The other tracks", "Not changed"]])}"""))
+
+    pages.append(page(f"""
+<div class="eyebrow">Chapter 17, continued</div><h2>Duplicate a track</h2>
+<p class="use">Use it to make a variation of a track, or to put two sounds on the same beat.</p>
+<ol class="steps">
+<li>On a track view, hold {DU}.</li>
+<li>Tap the button of the track to copy. It pulses green.</li>
+<li>Tap the button of the track to replace. It pulses red. Nothing has changed yet.</li>
+<li>Tap the same button again. It flashes green three times: the track is now a full copy.</li>
+<li>With {DU} still held, you can do steps 3 and 4 again for more tracks.</li></ol>
+{figure(duplicate_track(), f"Track 3 becomes a copy on track 7. Hold {DU} (yellow ring).")}
+<p>To cancel, let go of {DU} before the last tap. A tap on the green track, or a pad, a knob or another button, also cancels.</p>
+{table(["Part of the track", "The other track gets"], [
+        ["Looper", "On or off, and the loop length (chapter 25)"],
+        ["Sound", "The sample, the 8 knobs, the play mode and the other Sample Mode settings"],
+        ["Mixer", "Level, pan, reverb, delay and Grid FX sends, side chain"],
+        ["Pages", "All Granular, Filter, Pitch and Extras values and settings, and their lanes"],
+        ["Time stretch", "On or off, and its length"],
+        ["Patterns", "All 8 patterns: steps, automation and Pattern Settings"],
+        ["Not copied", "Mute, the pattern chain, and the Step Mutate and Pattern Mutate settings"]])}
+<div class="note">The old track is replaced. Undo can bring back the steps and automation of its patterns, one pattern at a time,
+but not its sound (chapter 24). It works on every track view but Side Chain, also while the unit plays. The FX track cannot be copied
+or replaced. Three red flashes: nothing was copied, because a project is loading or the track's Granular is just turning on or off. Try again.</div>
+<div class="tip"><b>Tip:</b> tap a step first and {DU} copies steps as normal. You can then tap a track button and a step to copy the
+step to that track.</div>"""))
 
     pages.append(page(f"""
 <div class="eyebrow">Chapter 18</div><h2>Grid FX sends</h2>
@@ -1415,8 +1464,125 @@ pads of a step move with its hit. Automation stays on its steps.</p>
 {table(["Pad 25", "Meaning"], [
         [f'<span class="sw" style="background:{lit(GREEN)}"></span> Green', "Ready."],
         [f'<span class="sw" style="background:{lit(GREEN)}"></span> Green, three flashes', "The pattern is quantized."]])}
-<div class="note">Quantize changes the pattern itself. There is no undo. To keep the pattern as it is, duplicate it to an empty
-pattern on the Patterns View first.</div>"""))
+<div class="note">Quantize changes the pattern itself. To get the pattern back, hold {CL} and tap {DU} (chapter 24).</div>"""))
+
+    pages.append(page(f"""
+<div class="eyebrow">Chapter 24</div><h2>Undo</h2>
+<p class="use">Use it when a mutate, a Clear, a recording or a change by hand made the pattern worse.</p>
+<p>Undo works on the selected track's pattern, on every track view but Side Chain. It brings the whole pattern back: the steps, the
+automation, the length, the speed and the play order. On the FX track, the Grid FX pads of the steps come back too.</p>
+<ol class="steps">
+<li>Hold {CL}. {DU} is dim green when there is something to undo.</li>
+<li>Tap {DU}. The pattern goes one change back, and {DU} flashes green.</li>
+<li>Tap {DU} again to go one more change back.</li>
+<li>To go forward again, hold {CL} and {SH}, then tap {DU}.</li>
+</ol>
+{table(["One change is", "Undo brings back"], [
+        ["A Step Mutate", "The pattern before that mutate, with all its targets (chapters 7 and 8)."],
+        ["A quantize", "The pattern before it (chapter 23)."],
+        [f"One hold of {CL}", f"All that you cleared on the track view in that hold: steps, a Step Mutate target, a knob's automation."],
+        [f"One hold of {DU}", "The steps that you copied over."],
+        ["A duplicated track", "The steps and automation of the track that was there. Each pattern has its own undo. The sound does not come back (chapter 17)."],
+        ["Changes by hand", "The steps, velocities, gates, microsteps, probabilities, sample flips and Pattern Settings that you changed. Changes less than a second apart go back together."],
+        ["A recording", "The pattern as it was when you pressed Record. If you change the track or the pattern while you record, each one has its own undo."],
+        [f"{CL} + pattern, or {DU} + pattern", "The pattern that you cleared or copied over on the Patterns View. Select that track and pattern, then undo on its track view."]])}
+{table([f"{DU}", "Meaning"], [
+        [f'<span class="sw" style="background:{lit(GREEN, 0.4)}"></span> Dim green, {CL} held', f"There is something to undo. With {SH} held too: something to go forward to."],
+        [f'<span class="sw" style="background:{lit(GREEN)}"></span> Green, three flashes', "Done."],
+        [f'<span class="sw" style="background:{lit(RED)}"></span> Red, three flashes', "There is nothing to undo, or nothing to go forward to."]])}
+<p>A new change ends the way forward. Pads and knobs that change nothing in the pattern do not.</p>
+<p>A simple pattern has tens of undos. A pattern full of notes and automation has about six. All tracks share this memory. When
+it is full, the oldest undo goes. Loading a project or turning the unit off clears all undos.</p>
+<div class="note">Undo does not change the Step Mutate or Pattern Mutate settings. It does not bring back a track's sound, its
+sample, or a wiped track (chapter 17). On the Patterns, Mixer, Grid FX, FX
+and Side Chain views, {CL} + {DU} ends the mutates (chapter 5).</div>"""))
+
+    pages.append(page(f"""
+<div class="eyebrow">Chapter 25</div><h2>The looper</h2>
+<p class="use">Use it to record loops while the unit plays, and to switch between them.</p>
+<p>A looper track has 8 loops. Each loop is one of the track's 8 patterns, with one long sample in it. The pack gets the samples, and
+the project saves the rest. You can have more than one looper track. It records one loop at a time.</p>
+<ol class="steps">
+<li>Select a track. Press {key('Sample')} two times: Sample Mode opens. Tap pad 30: it turns green.</li>
+<li>Go back to the track's Sample View.</li>
+<li>Tap pad 17, 18, 19 or 20 to choose 1, 2, 4 or 8 bars. Tap the bright one again for no set length (8 bars at most).</li>
+<li>Tap an empty loop pad (25-32, very dim red). It pulses red. The recording starts on the next bar and the pad turns bright red.</li>
+<li>The recording stops after the bars you chose. To stop it sooner, tap the loop again: it ends with the bar that plays. The loop plays at once and repeats.</li></ol>
+{figure(looper(), "A looper track: 2 bars chosen. The bottom row is loops 1-8: loop 1 plays, loop 2 is ready, loop 3 records.")}
+{table(["Do this", "Result"], [
+        ["Tap an empty loop", "It records from the next bar. If the unit is stopped, it waits, and starts when you press Play."],
+        ["Tap the loop that plays", "Overdub: see the next page."],
+        ["Tap another full loop", "It plays when the pattern that plays now ends. Tap again: it also overdubs from its start."],
+        ["Tap the loop that records", "It ends with this bar, and the loop plays. Tap again before the end: it goes on."],
+        ["Tap the loop that waits", "It does not record."],
+        [f"{CL} + a loop", "One tap: the loop and its sample are deleted, also while it records. A sample stays if another track or pattern in the project uses it, or if the looper did not record it."]])}
+{table(["Loop pad", "Meaning"], [
+        ["Very dim red", "Empty"],
+        [f'<span class="sw" style="background:{lit(RED)}"></span> Red', f"Steady: records. Pulses: will record or overdub. With {CL} held: you can delete it."],
+        ["Track color", "Dim: full. Bright: plays. Pulses: will only play."],
+        ["Track color and red in turn", "Overdub: each thing you play goes into the loop."],
+        [f'<span class="sw" style="background:{lit(RED)}"></span> Red, three flashes', "Not possible: another loop records, or no empty sample slot, or no sample time."]])}
+"""))
+
+    pages.append(page(f"""
+<div class="eyebrow">Chapter 25, continued</div><h2>Overdub</h2>
+<p class="use">Use it to add layers on top of a loop while it plays.</p>
+<ol class="steps">
+<li>Play a loop on a looper track. Its pad is bright.</li>
+<li>Tap the same pad. It pulses red. The overdub starts when the loop starts again.</li>
+<li>The pad changes between the track's color and red. Play or sing. From the next round on you also hear what you added.</li>
+<li>Continue for as many rounds as you want. Each round adds a layer.</li>
+<li>Tap the pad again. It pulses in the track's color until the round ends. The new loop plays on, and the pack gets its sample.</li></ol>
+<p>The loop's MIDI key does the same. So one pad or one key does all: tap to record, tap to end the recording, tap to overdub, tap to end
+the overdub.</p>
+<p>To overdub on a loop that does not play, tap it two times. It overdubs from the moment when it starts. If the unit is stopped, that is when you press
+Play. If the pad flashes red three times, the overdub is not
+possible: another loop records, there is no empty sample slot, or not enough sample time.</p>
+<h3>The volume of the layers</h3>
+<p>In each round the old sound keeps 80 % of its volume, and the new sound goes on top. So a first loop has 80 % after one round, 64 % after two
+and 51 % after three. When you only listen, end the overdub: then the loop keeps its volume.</p>
+<h3>Undo an overdub</h3>
+<p>{CL} + {DU} brings back the loop from before the overdub, with all its layers. Hold {key('Shift')} too to get the overdub back. The pack keeps
+the last loop before the overdub for this, and each loop that a saved project plays. Other old layers are deleted when you overdub again. {CL} + the loop deletes both samples.</p>
+{table(["Do this while you overdub", "Result"], [
+        ["Tap the pad two times in one round", "The overdub goes on."],
+        ["Tap the pad two times before it starts", "No overdub."],
+        ["Tap another loop", "The overdub ends with the round, and the other loop plays. It can overdub when the card has saved this one."],
+        ["Press Stop in the first round", "The layer is not kept. The loop stays as it was."],
+        ["Press Stop later", "The overdub ends. The layers of the finished rounds stay, and also what the last round got."]])}
+<div class="note">Each overdub needs one empty sample slot. After a recording, the overdub waits until the card has saved the sample.
+The pad pulses for that time. Overdub uses the sample at its own speed and from its start: Pitch, Reverse, Granular and time stretch change what you hear,
+not what the new loop gets.</div>"""))
+
+    pages.append(page(f"""
+<div class="eyebrow">Chapter 25, continued</div><h2>More about the looper</h2>
+<h3>What it records</h3>
+<p>The input level and Resample are the Sample Rec settings. Threshold and Fixed Recording are not used for a loop.</p>
+{table(["Resample", "A new loop gets", "An overdub gets"], [
+        ["Off", "The inputs.", "The inputs."],
+        ["On", "All that you hear: the tracks with their effects, and the inputs if Monitor is on. The loop is made louder, so it plays as loud as you heard it. A full mix gets as loud as a sample can be.",
+         "The inputs and the other tracks, without delay, reverb, Grid FX and the master filter. The loop's own track is left out."]])}
+<p>Each loop goes into an empty sample slot of the pack, from slot 128 down. While the card saves a loop, the next recording waits for
+a later bar. If you press Stop while a loop records, the recording is cancelled. A project or pack load does the same first; <kbd>Save</kbd> does not.
+If the sample time of the pack ends, the loop keeps its full bars.</p>
+<h3>MIDI</h3>
+<p>On the track's MIDI channel, the white keys from middle C (note 60) work as the loop pads, also for overdub. Other notes play the sample as normal.
+Send a note one time for each tap: a key that repeats turns the overdub on and off.</p>
+{table(["Loop", "1", "2", "3", "4", "5", "6", "7", "8"], [
+        ["Key", "C", "D", "E", "F", "G", "A", "B", "C"], ["Note number", "60", "62", "64", "65", "67", "69", "71", "72"]])}
+<h3>Edit a loop</h3>
+<p>Pads 1-16 are the steps of the pattern, as on each track. The loop is on step 1. You can add steps, flip samples or mutate the pattern.
+The speed of the pattern changes with the length, so each loop starts on a bar:</p>
+{table(["Loop length", "The pattern"], [
+        ["1 bar", "16 steps of 1/16"], ["2 bars", "16 steps of 1/8"], ["3 to 8 bars", "4 steps of 1/4 for each bar"]])}
+<p>If a pad 25-32 has the track's color before your first recording, that pattern has steps. Clear it first, or use an empty one.</p>
+<div class="tip"><b>Tip:</b> a loop has the tempo of the moment when you recorded it. If you change the tempo later, turn on time stretch with the
+same number of bars (chapter 16).</div>
+<div class="note">Use One Shot for loops of more than 4 bars: in Gated mode a step is at most 16 steps long, so the loop stops after 4 bars.
+The longest sample is 32 seconds: 8 bars at 60 BPM. At a slower tempo the loop keeps the full bars that fit. Undo does not bring back a deleted sample.
+After you delete a loop, save the project: the saved one still looks for the sample. If you saved a copy of
+the project, its loops use the same samples: a deleted loop is silent there too. The FX track
+cannot be a looper. Clear + the track's button turns the looper off: its loops still play.</div>"""))
 
     pages.append(page(f"""
 <div class="eyebrow">Help</div><h2>Problems and fixes</h2>

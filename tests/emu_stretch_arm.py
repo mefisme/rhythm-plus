@@ -621,6 +621,32 @@ def main():
               (hex(f[16]), before, granular_on(), STOCK))
         PLUS[0] = 0x1500
 
+    if R.get("pattern_sample"):                             # the length pads measure the sample the pattern plays
+        at = u32(uc, u32(uc, 0x2003D380 + 4 * o) + 4) + 0xA28 * (u32(uc, ptr(uc, u32(uc, 0x2003C3B0 + 4 * o), 0)) & 7)
+        kept = bytes(uc.mem_read(at, 256))
+        knobs(uc, o, 0, 16383)
+        tempo(uc, 120)
+        LENS[90] = 192000                                   # 2 bars
+        def works():
+            """the lengths that take a tap, on a Granular track"""
+            r_ = []
+            for k in range(6):
+                call(uc, KER["c_gr_runtime_scan"], GSTATE, o, 1024); pad(uc, 10 + k)
+                if rec(uc, o)[1] >> 4 & 7 == k + 1:
+                    r_.append(k); pad(uc, 10 + k)
+            return r_
+        assert granular_on()
+        loop = bytes([72, 96, 1, 127, 7, 90, 0, 0]) + bytes(248)
+        for name, own in (("an empty slot", 0), ("a short hit", 9600), ("a long sample", 960000)):
+            sample(uc, o, 5, own)
+            uc.mem_write(at, loop); works(); f = out(uc); got = works()
+            lit = [k for k in range(6) if f[10 + k] != scl(u32(uc, COLOURS + 4 * CLR_CUE), full)]
+            check(f"the pattern plays a 2-bar sample, the track has {name}: 2, 4 and 8 bars", got == lit == [3, 4, 5], (got, lit))
+        uc.mem_write(at, bytes([72, 6, 1, 100, 7, 255, 0, 0]) + bytes(248)); sample(uc, o, 5, 96000)
+        check("a step without its own sample: the track's sample", works() == [2, 3, 4, 5], works())
+        uc.mem_write(at, bytes(256)); check("no steps: the track's sample", works() == [2, 3, 4, 5], works())
+        uc.mem_write(at, kept)
+
     print("FAILED: " + ", ".join(ET.FAILS) if ET.FAILS else "ALL PASS")
     return 1 if ET.FAILS else 0
 

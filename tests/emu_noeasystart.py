@@ -48,6 +48,11 @@ def main():
     rep = json.loads((Path(sys.argv[2]).parent / "manifest.json").read_text())["report"]
     used = rep["noeasystart"].get("used", {})               # modules placed in the freed code (A328: heldlocks, heldlights)
     placed = [(int(rep[t.split("#")[0]]["base"], 16), int(rep[t.split("#")[0]]["base"], 16) + n) for t, n in used.items()]
+    if "undo" in rep:
+        at, n = int(rep["undo"]["stubs"], 16), rep["undo"]["stub_bytes"]
+        placed.append((at, at + n))
+        if "low" in rep["undo"]:
+            placed.append((int(rep["undo"]["low"], 16), int(rep["undo"]["low"], 16) + rep["undo"]["low_bytes"]))
     assert all(any(lo <= a and b <= hi for lo, hi in HOLES) for a, b in placed), placed
     for lo, hi in HOLES:
         for a in range(lo, hi):
@@ -55,7 +60,7 @@ def main():
                 assert img[a - BASE] == 0xFF, f"{a:#x}"
     assert img[0x0805144A - BASE:0x0805144C - BASE] == b"\x00\xbf" and img[0x0805176C - BASE:0x0805176E - BASE] == b"\x00\x20"
     assert img[0x0802764A - BASE:0x0802764E - BASE] == b"\xaf\xf3\x00\x80" and img[0x0802766E - BASE:0x08027672 - BASE] == b"\x70\x47\x00\xbf"
-    print(f"PASS the freed code is empty (1,992 B{', less ' + str(sum(used.values())) + ' B of our modules' if used else ''}); button 9 does nothing, its LED is dark, the transport is never called")
+    print(f"PASS the freed code is empty (1,992 B{', less ' + str(sum(b - a for a, b in placed)) + ' B of our modules' if placed else ''}); button 9 does nothing, its LED is dark, the transport is never called")
     print("ALL PASS")
 
 

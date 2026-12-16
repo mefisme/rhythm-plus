@@ -202,6 +202,9 @@ def regions(rep):
     if rep.get('ring_mod_dsp'):
         ring = rep['ring_mod_dsp']
         add(0, 'y', int(ring['state'], 16), ring['data_words'], 'Ring Mod state and register saves')
+    if rep.get('overdub_dsp'):
+        od = rep['overdub_dsp']
+        add(0, 'y', int(od['state'], 16), int(od['ring'], 16) + od['ring_words'] - int(od['state'], 16), 'overdub: state and input blocks')
     return out
 
 

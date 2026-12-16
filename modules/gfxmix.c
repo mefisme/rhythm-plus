@@ -984,6 +984,33 @@ void c_gx_smsample(u32 t, u32 pat, u32 st, u32 range)
     S->pkver++;
 }
 
+#ifdef UNDO
+/* track t's pattern pat: its 32 steps' effects, inverted, into fx, or (write) from it. Changed steps are cleared first: their
+   sets are free. */
+void c_gx_stepfx(u32 t, u32 pat, u32 *fx, u32 write)
+{
+    u32 ours = t == fx_track();
+    for (u32 st = 0; st < NSTEPS; st++)
+        if (!write)
+            fx[st] = ours ? ~pk_get(t, pat, st) : ~0u;
+        else if (ours && pk_get(t, pat, st) != ~fx[st])
+            pk_put(t, pat, st, 0);
+    for (u32 st = 0; write && ours && st < NSTEPS; st++)
+        if (pk_get(t, pat, st) != ~fx[st])
+            pk_put(t, pat, st, ~fx[st]);
+}
+#endif
+
+#ifdef TRACK_DUP
+/* track to's Grid FX send = track from's */
+void c_gx_senddup(u32 from, u32 to)
+{
+    const volatile u8 *b = blk();
+    if (b)
+        blk_val(O_SENDS + to, VAL(b[O_SENDS + from]));
+}
+#endif
+
 static u32 rec_of(u32 t) { return R32(ENGINE + O_RECS + 4 * t); }
 static u32 shown_idx(u32 t) { u32 r = rec_of(t); return in_ram(r) && built(R32(r + 0x28)) ? *PARAM_GET(R32(r + 0x28), 0) & 7 : NPATS; }
 __attribute__((noinline)) static u32 send_own(u32 t,u32 k) {

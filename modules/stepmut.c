@@ -217,6 +217,12 @@ __attribute__((naked, noinline)) void c_sm_fxwrite(u32 t, u32 pat, const u8 *cod
 __attribute__((naked, noinline)) void c_sm_fxsample(u32 t, u32 pat, u32 st, u32 cfg)
 { __asm volatile("bx lr\n nop"); }
 
+#ifdef UNDO
+/* Patched to c_un_snap: a copy of the pattern for undo. */
+__attribute__((naked, noinline)) void c_sm_undosnap(u32 t, u32 pat)
+{ __asm volatile("bx lr\n nop"); }
+#endif
+
 static void swap_steps(u8 *pat, u32 a, u32 b, u8 *fx)
 {
     if (a == b)
@@ -277,6 +283,9 @@ static void mutate(u32 t, u32 obj)
         idx[i] = (u8)((start + i) & 31);
     u32 tsample = *PARAM_GET(R32(PLAYERS + PLAYER_SZ * t + O_SAMPLE), 0) & (NSAMPLES - 1);
     RAND();                                  /* its first call seeds it, outside the critical section */
+#ifdef UNDO
+    c_sm_undosnap(t, pn);
+#endif
 
     __asm volatile("cpsid i" ::: "memory");
     u8 *fx = c_sm_fxread(t, pn, codes) ? codes : 0;
@@ -690,6 +699,9 @@ static u32 quantize(u32 t)
     u32 pn = *PARAM_GET(R32(obj + 0x28), 0) & 7;
     u8 *pat = (u8 *)(R32(obj + 4) + PAT_SZ * pn), was[32 * 8], fx[32], fxn[32];
     u32 start = pat[P_START] & 31, len = ((pat[P_END] - start) & 31) + 1;
+#ifdef UNDO
+    c_sm_undosnap(t, pn);
+#endif
     for (u32 i = 0; i < 32 * 8; i++)
         was[i] = pat[i];
     __asm volatile("cpsid i" ::: "memory");

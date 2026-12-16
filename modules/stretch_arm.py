@@ -79,6 +79,8 @@ def install(img, report, base_addr=None):
         defs["DRAIN_IDLE"] = 1
     if os.environ.get("RH_GRANULAR_STRETCH_HANDOFF") == "1":
         defs["C_GHANDOFF"] = kernel["c_gr_stretch_handoff"]
+    if os.environ.get("RH_STRETCH_PATTERN") == "1":
+        defs["PATTERN_SAMPLE"] = 1
     need = LABELS + (("c_st_wipe",) if wipe_site else ())
     code, labels = stepmut.compile_c(base_addr, defs, src=SRC, name="stretch", prefix="c_st_", need=need)
     if hole and len(code) > end - base_addr:                  # the hole is too small: at the image's end instead
@@ -101,6 +103,8 @@ def install(img, report, base_addr=None):
     report["stretch"].update(arm=dict(slot=hex(defs["SLOT"]), blk_off=BLK_OFF, blk_len=BLK_LEN, code=len(code), **({"at": hex(base_addr)} if hole else {}),
                                       prev={k.lower(): hex(v) for k, v in prev.items()},
                                       labels={k: hex(v) for k, v in labels.items()}))
+    if "PATTERN_SAMPLE" in defs:
+        report["stretch"]["arm"]["pattern_sample"] = True
     if "CLOCK_LOCK" in defs:
         report["stretch"]["arm"]["clock_lock"] = dict(position=hex(0x2003C410), restart=hex(defs["C_GRESTART"]))
     if "SCAN_LOCK" in defs:

@@ -42,6 +42,10 @@ def main():
         idle=int(report['c0idle']['at'],16)
         assert [actual[0x1ff],actual[0x200],actual[0x201]]==[0x0af0a9,idle,0],'idle counter branch'
     if report.get('ring_mod_dsp'):allowed|={0x225}
+    if report.get('overdub_dsp'):
+        import overdub_dsp as OD
+        allowed|={OD.HOOK+1}
+        assert [actual[OD.HOOK],actual[OD.HOOK+1]]==[OD.OLD_CALL[0],OD.AT],'overdub call'
     assert all(actual[a]==w for a,w in old.items() if a not in allowed)
     assert actual[0x225]==int(report['ring_mod_dsp']['entry'] if report.get('ring_mod_dsp') else report['gfxsplit']['pre'],16)
     before=flat(rhdsp1.parse(rhdsp1.sent(bytearray(base),baseline['report'],'pitchmod'))[0])

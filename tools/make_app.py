@@ -31,6 +31,9 @@ BUILDS = (
     ("A342", "stable", HERE / "firmware" / "a342",
      "Páginas Filter, Pitch y Extras en el editor de parámetros de pista. MIDI Merge. Cuantizar el patrón. Scrub con cues: saltos a tiempo y bucles que siguen solos. Los ajustes del pack interno se guardan en la tarjeta SD.",
      "Filter, Pitch and Extras pages in the Track Parameter Editor. MIDI Merge. Pattern quantize. Cue scrub: timed jumps and loops that keep going. Internal pack settings kept on the SD card."),
+    ("A355", "test", HERE / "firmware" / "a355",
+     "A342 con deshacer y rehacer para el patrón, también los cambios a mano, duplicar una pista completa y un looper: pistas con 8 loops que se graban desde las entradas, con overdub. Cargar un proyecto o un pack para antes el looper.",
+     "A342 with undo and redo for the pattern, changes by hand too, duplicate for a whole track, and a looper: tracks with 8 loops recorded from the inputs, with overdub. A project or pack load stops the looper first."),
 )
 
 INSTALLER = APP / "installer.js"

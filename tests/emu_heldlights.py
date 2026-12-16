@@ -15,7 +15,9 @@ def main():
     root=E.rhbuild.bl_target(bytearray(fw),E.T.OUT_CALL)
     st=E.MAN['report'].get('stretch',{}).get('arm')
     ft=E.MAN['report'].get('filetools')
-    heads={}                                                                                # stretch and file tools call the chain first, in either order
+    un=E.MAN['report'].get('undo')
+    heads={}                                                                                # undo, stretch and file tools call the chain first, in any order
+    if un:heads[int(un['labels']['c_us_out'],16)]=int(un['prev']['out'],16)
     if st:heads[int(st['labels']['c_st_out'],16)]=int(st['prev']['prev_out'],16)
     if ft:heads[int(ft['labels']['c_ft_out'],16)]=int(ft['prev_out'],16)
     while root in heads:root=heads.pop(root)

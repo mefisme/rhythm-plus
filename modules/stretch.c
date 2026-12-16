@@ -186,12 +186,36 @@ static void rec_put(u32 t, u32 v)
 /* ---- the track's sample, before any note: the stock's length, and the part from K2 / K3 as core 1 sets it */
 static u32 scale(u32 p, u32 n) { return p * (n >> 14) + (p * (n & 0x3FFF) >> 14); }    /* p / 16384 of n */
 static u32 knob(u32 st, u32 k) { return *PARAM_GET(st, k) * 128u + *PARAM_GET(st, k + 13); }
+#ifdef PATTERN_SAMPLE
+#define POSITIONS 0x2003C3B0u               /* [+ 4 t]: the track's position, param 0 its pattern */
+#define RECORDS 0x2003D380u                 /* [+ 4 t]: the track's record, + 4 its patterns */
+#define PATTERN 0xA28                       /* 32 steps of 8 B: + 2 its hits, + 5 its sample, above 127 the track's */
+__attribute__((noinline)) static u32 pattern_sample(u32 t, u32 smp)     /* smp: the track's; what the pattern's first step that plays plays */
+{
+    u32 at = R32(POSITIONS + 4 * t), s = R32(RECORDS + 4 * t);
+    if (built(at) && in_ram(s) && in_ram(s = R32(s + 4))) {
+        s += PATTERN * (*PARAM_GET(at, 0) & 7);
+        for (u32 e = s + 256; s < e; s += 8)
+            if (R8(s + 2)) {
+                if (R8(s + 5) < 128)
+                    smp = R8(s + 5);
+                break;
+            }
+    }
+    return smp;
+}
+__attribute__((noinline))
+#endif
 static u32 src_len(u32 t, u32 part)         /* 0: unknown */
 {
     u32 ps = R32(PLAYERS + PLAYER_SZ * t + O_SAMPLE), ks = R32(CTRL + KSTORES + 4 * t);
     if (!built(ps) || !in_ram(R32(SMPMGR)))
         return 0;
+#ifdef PATTERN_SAMPLE
+    u32 smp = pattern_sample(t, *PARAM_GET(ps, 0)), n = smp < 128 ? SMP_LEN(smp) : 0;
+#else
     u32 smp = *PARAM_GET(ps, 0), n = smp < 128 ? SMP_LEN(smp) : 0;
+#endif
     if (!part || !n || !built(ks))
         return n;
     u32 a = scale(knob(ks, 1), n), b = a + scale(knob(ks, 2) + 1, n);

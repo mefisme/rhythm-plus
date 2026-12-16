@@ -129,7 +129,7 @@ def main():
     r2 = light(uc, 1)
     check("refused: pad 25 flashes red", {r, r2} == {RED, 0}, (hex(r), hex(r2)))
     uc.mem_write(SM.ENGINE + 0x84 + 4, struct.pack("<I", keep))
-    print("ALL PASS")
+    print("ALL PASS" if not ET.FAILS else f"{len(ET.FAILS)} FAILED")
 
 
 if __name__ == "__main__":

@@ -119,6 +119,10 @@ def builders(cores=(0,1),packed=False,filter_dsp_probe=False,pitch_dsp_probe=Fal
             ring_regions = (L.Region(0, 'y', ring_mod_dsp.STATE, 48, 'Ring Mod'),)
             assert all(not (a < other + len(data) and other < a + len(words))
                        for a, words in ring_segments for other, data in kwargs['segs'])
+        if os.environ.get('RH_OVERDUB')=='1':
+            import overdub_dsp as OD
+            extras += OD.segments(native, FLAG, report, next(words for address, words in ring_segments if address == ring_mod_dsp.ORIGIN) if os.environ.get('RH_OVERDUB_TRACKS')=='1' else None)
+            ring_regions += (L.Region(0, 'y', OD.ST, OD.RING+OD.LAG*OD.STRIDE-OD.ST, 'Overdub'),)
         initial,labels=init_code(wait+2,ring_regions)
         extras += [(INIT,initial),(0,[0x0af080,labels['init']]),(0x228,[0x0bf080,labels['first']])]
         idle=[]

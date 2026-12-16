@@ -92,6 +92,9 @@
 #ifndef G_LOAD_BUSY
 #define G_LOAD_BUSY 0
 #endif
+#ifndef G_TRACK_COPY
+#define G_TRACK_COPY 0
+#endif
 #ifndef G_STRETCH_HANDOFF
 #define G_STRETCH_HANDOFF 0
 #endif
@@ -2095,6 +2098,29 @@ void c_gr_runtime_track_reset(GRuntime *state,uint32_t track) {
     for(uint32_t k=0;k<8;k++) {if(state->lanes[track][k])gr_lane_changed(state,track,k);state->lanes[track][k]=0;}
 #endif
 }
+#if G_TRACK_COPY
+static GRuntime *gr_lane_state(void);
+static void gr_row(void *rows,uint32_t width,uint32_t from,uint32_t to) {
+    uint8_t *b=rows;
+    for(uint32_t i=0;i<width;i++)b[to*width+i]=b[from*width+i];
+}
+static void gr_bit(uint8_t *bits,uint32_t from,uint32_t to) { *bits=(uint8_t)((*bits&~(1u<<to))|((*bits>>from&1u)<<to)); }
+/* Track `to` takes every Granular, Filter, Pitch and Extras value, switch and lane choice of `from`; its editor opens on the
+ * stock page. 0: refused, nothing changed (a project loads, or the track's engine is changing). */
+uint32_t c_gr_runtime_track_copy(GRuntime *state,uint32_t from,uint32_t to) {
+    if(!gr_lane_state() || state->replace_depth || state->owner.track[to].phase>=G_REPLACE) return 0;
+    c_gr_runtime_track_reset(state,to);
+    for(uint32_t k=0;k<8;k++)gr_lane_changed(state,to,k);
+    gr_row(state->parameters.knob,8,from,to);gr_row(state->fine,8,from,to);gr_row(state->lanes,8,from,to);
+    gr_row(state->shift,G_SHIFT_COUNT,from,to);gr_row(state->level,1,from,to);gr_row(state->setting,1,from,to);
+    gr_row(FILTER->value,FILTER_COUNT,from,to);gr_bit(&FILTER->synced,from,to);
+    gr_row(PITCH->value,PITCH_COUNT,from,to);gr_bit(&PITCH->synced,from,to);
+    gr_row(RING->value,RING_COUNT,from,to);gr_row(RING->fine,1,from,to);
+    gr_bit(&RING->before,from,to);gr_bit(&RING->synced,from,to);
+    state->config[to]=state->config[from]&~16u;
+    return c_gr_runtime_flags(state,to,state->config[from]>>2&2),1;
+}
+#endif
 uint32_t c_gr_runtime_store_pending(const GRuntime *state) {
     return (state->flags&GR_DIRTY) && !state->replace_depth;
 }

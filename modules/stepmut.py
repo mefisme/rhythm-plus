@@ -44,7 +44,7 @@ def _elf(data, origin, limit, prefix="c_sm_"):
     for _, kind, flags, addr, off, size, link, _, _, ent in secs:
         if flags & 2 and size:
             assert kind != 8 and flags & 1 == 0, "stepmut.c: no writable data"
-            assert origin <= addr and addr + size <= limit
+            assert origin <= addr and addr + size <= limit, f"{hex(origin)}: {addr + size - limit} bytes too many"
             chunks.append((addr, data[off:off + size]))
         if kind == 2:
             st = secs[link]
@@ -61,14 +61,39 @@ def _elf(data, origin, limit, prefix="c_sm_"):
     return bytes(code), labels
 
 
-def compile_c(origin, defs, src=SRC, name="stepmut", prefix="c_sm_", need=LABELS, max_code=0x4000, instruction_map=None):
+def near_calls(text, defs):
+    """((type)FN(address))(...) as a direct bl (4 bytes, not 10): the source with named code, {name: address}"""
+    out, at, names = "", 0, {}
+    for m in re.finditer(r"\)FN\((\w+)\)\)", text):
+        i, depth = m.start(), 1
+        while depth:
+            i -= 1
+            depth += (text[i] == ")") - (text[i] == "(")
+        key = m.group(1)
+        if text[i - 1] != "(" or not (key in defs or key[:2] == "0x"):
+            continue
+        name = "near_" + key
+        names[name] = defs[key] if key in defs else int(key.rstrip("u"), 16)
+        out += text[at:i - 1] + f"(({{ extern __typeof__(*({text[i + 1:m.start()]})0) {name}; &{name}; }}))"
+        at = m.end()
+    return out + text[at:], names
+
+
+def compile_c(origin, defs, src=SRC, name="stepmut", prefix="c_sm_", need=LABELS, max_code=0x4000, instruction_map=None, low=None,
+              code_at=None):
+    """code_at: {name: address} of the Thumb code that src declares extern; low: an address under origin for the code in section .low; the result then starts there, 0xFF up to origin"""
     work = ROOT / "buildtmp" / name
     work.mkdir(parents=True, exist_ok=True)
     flags = [f"-D{k}={v:#x}" for k, v in sorted(defs.items())]
+    if os.environ.get("RH_NEAR") == "1":
+        text, names = near_calls(src.read_text(), defs)
+        src, code_at = work / f"near_{src.name}", dict(code_at or {}, **names)
+        src.write_text(text)
     trim=os.environ.get('RH_TRIM_UNUSED')=='1'
     roots=sorted(set(re.findall(r'\b('+re.escape(prefix)+r'\w+)\([^;{}]*\)\s*\{',src.read_text()))|set(need)) if trim else []
     cache_policy=json.dumps(['trim-v1',prefix,roots]).encode() if trim else b''
-    key = hashlib.sha256(src.read_bytes() + json.dumps([origin] + flags).encode() + b"zig0.13-m7-Oz"+cache_policy).hexdigest()
+    key = hashlib.sha256(src.read_bytes() + json.dumps([origin] + flags).encode() + b"zig0.13-m7-Oz"+cache_policy+(b"" if low is None else b"low%x" % low)
+                         + (json.dumps(code_at, sort_keys=True).encode() if code_at else b"")).hexdigest()
     meta, binf = work / f"{key[:16]}.json", work / f"{key[:16]}.bin"
     map_file = work / f"{key[:16]}.elf"
     if instruction_map is not None:
@@ -77,7 +102,9 @@ def compile_c(origin, defs, src=SRC, name="stepmut", prefix="c_sm_", need=LABELS
         return binf.read_bytes(), {k: int(v, 16) for k, v in json.loads(meta.read_text()).items()}
     ld = work / f"{name}.ld"
     sections=(' '.join('KEEP(*(.text.'+name+'))' for name in roots)+' *(.text*) *(.rodata*)') if trim else 'KEEP(*(.text*)) *(.rodata*)'
-    ld.write_text(f"SECTIONS {{ . = {origin:#x}; .text : {{ {sections} }} "
+    first = "" if low is None else f". = {low:#x}; .low : {{ KEEP(*(.low)) }} "
+    ld.write_text("".join(f"{k} = {v | 1:#x}; " for k, v in (code_at or {}).items()) +
+                  f"SECTIONS {{ {first}. = {origin:#x}; .text : {{ {sections} }} "
                   "/DISCARD/ : { *(.ARM.exidx*) *(.ARM.extab*) *(.comment*) *(.note*) } }")
     zig = Path(os.environ.get("RH_ZIG", ROOT / "buildtmp/zig-toolchain/ziglang/zig.exe"))
     env = dict(os.environ, ZIG_GLOBAL_CACHE_DIR=str(work / "zig-global"), ZIG_LOCAL_CACHE_DIR=str(work / "zig-local"))
@@ -89,7 +116,7 @@ def compile_c(origin, defs, src=SRC, name="stepmut", prefix="c_sm_", need=LABELS
     res = subprocess.run(args, env=env, capture_output=True, text=True)
     if res.returncode:
         raise SystemExit(f"{src.name}: " + res.stdout + res.stderr)
-    code, labels = _elf(elf.read_bytes(), origin, origin + max_code, prefix)
+    code, labels = _elf(elf.read_bytes(), origin if low is None else low, origin + max_code, prefix)
     assert set(need) <= set(labels), labels
     if instruction_map is not None:
         map_file.write_bytes(elf.read_bytes())
@@ -116,6 +143,8 @@ def install(img, report, base_addr):
                 TM_PTRK=T.O_PTRK, TM_SHOP=T.O_SHOP, TM_BACK=T.O_BACK, TM_ARM=T.O_ARM, TM_ARM_OFF=T.ARM_OFF, BLK_OFF=BLK_OFF,
                 C_RRT=lab("rhrec", "c_rrt"), C_CIOK=lab("countin", "c_ciok"))
     if os.environ.get("RH_STEPMUT_OFFLOAD") == "1": defs['OFFLOAD']=1
+    undo = os.environ.get("RH_UNDO") == "1"
+    if undo: defs['UNDO']=1
     quant = os.environ.get("RH_QUANTIZE") == "1"
     if quant:
         qslots = [int.from_bytes(img[PS_VT + 4 * k - rhbuild.BASE:PS_VT + 4 * k - rhbuild.BASE + 4], "little") for k in (0, 7)]
@@ -123,7 +152,7 @@ def install(img, report, base_addr):
         defs.update(QUANTIZE=1, PREV_QPAD=qslots[0] & ~1, PREV_QLED=qslots[1] & ~1, Q_RAM=Q_RAM, Q_IDLE=Q_IDLE)
         if os.environ.get("RH_QUANTIZE_FLASH") == "1":
             defs.update(Q_FLASH=1, Q_IDLE=Q_GREEN)
-    code, labels = compile_c(base_addr, defs, need=LABELS + (("c_sm_qpad", "c_sm_qled") if quant else ()))
+    code, labels = compile_c(base_addr, defs, need=LABELS + (("c_sm_qpad", "c_sm_qled") if quant else ()) + (("c_sm_undosnap",) if undo else ()))
     img += bytes([0xFF]) * (base_addr - rhbuild.BASE - len(img)) + code
     while len(img) % 4:
         img += bytes([0xFF])
