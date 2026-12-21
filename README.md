@@ -24,7 +24,7 @@ Rhythm Plus is a work in progress.
 
 - **Stable build (A367):** tested on the device. Use this one to make music.
 - **In-development build:** the newest features, when the app offers one. It can have bugs.
-- **The [manual](https://mefisme.github.io/rhythm-plus/manual/)** ([PDF](manual/rhythm_plus_manual.pdf)) is a work in progress too. Some pages and drawings do not show the newest build yet.
+- **The [manual](https://mefisme.github.io/rhythm-plus/manual/)** ([PDF](https://mefisme.github.io/rhythm-plus/manual/rhythm_plus_manual.pdf)) is a work in progress too. Some pages and drawings do not show the newest build yet.
 
 ## Risks
 

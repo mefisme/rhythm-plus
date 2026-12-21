@@ -1,13 +1,20 @@
-"""Writes manual/rhythm_plus_manual.html and docs/manual/index.html (GitHub Pages): the Rhythm Plus user manual (A4 pages, drawings of the unit's top panel).
-Print it to PDF with:  chrome --headless --no-pdf-header-footer --generate-pdf-document-outline --print-to-pdf=manual/rhythm_plus_manual.pdf manual/rhythm_plus_manual.html"""
+"""Writes manual/rhythm_plus_manual.html and its PDF, and copies both to docs/manual/ (GitHub Pages): the Rhythm Plus user
+manual (A4 pages, drawings of the unit's top panel). The PDF needs Chrome: set CHROME to chrome.exe if it is not in the
+default place."""
 import json
+import os
 import re
+import shutil
+import subprocess
 from html import escape
 from pathlib import Path
 
 FIRMWARE = "A367"
 OUT = Path(__file__).resolve().parents[1] / "manual" / "rhythm_plus_manual.html"
 SITE = Path(__file__).resolve().parents[1] / "docs" / "manual" / "index.html"
+PDF = OUT.with_suffix(".pdf")
+PDF_URL = "https://mefisme.github.io/rhythm-plus/manual/" + PDF.name
+CHROME = os.environ.get("CHROME", "C:/Program Files/Google/Chrome/Application/chrome.exe")
 
 GRAD = ["ffc866", "ffd966", "fff766", "e5ff66", "c7ff66", "a6ff66", "87ff66", "66ff66"]   # the probability page's colours
 TRK = ["ff4e13", "ffff19", "9865ff", "00ffb5", "c63ac6", "3db24f", "1a47ff", "ff4c7b"]    # tracks 1-8
@@ -454,6 +461,7 @@ figcaption { font-size: 9pt; color: var(--muted); margin-top: 1.5mm; }
 .cover .mast { background: #18181b; color: #fff; margin: -15mm -17mm 6mm; padding: 14mm 17mm 9mm; }
 .cover .mast .eyebrow { color: #8be0c4; }
 .cover .mast p { color: #c9c9d0; font-size: 12pt; }
+.cover .mast .pdf a { color: #8be0c4; } @media print { .cover .mast .pdf { display: none; } }
 .toc { list-style: none; padding: 0; margin: 3mm 0; } .toc li { display: flex; justify-content: space-between; border-bottom: 1px dotted var(--line); padding: 0; font-size: 9.5pt; line-height: 1.35; }
 svg .lg { font: 600 11.5px var(--body); fill: #232326; text-anchor: middle; }
 svg .bt { font: 600 12px var(--body); text-anchor: middle; }
@@ -474,8 +482,8 @@ def build():
     pages.append(page(f"""
 <div class="mast"><div class="eyebrow">Rhythm Plus firmware {FIRMWARE} · Circuit Rhythm</div>
 <h1>Rhythm Plus User Manual</h1>
-<p>Pattern and Step Mutate, the Track Parameter Editor with Granular, Filter, Pitch and Extras, time stretch, Grid FX sends,
-the FX track, the scrub, copying, MIDI Merge, quantize, undo, the looper, note scales and dotted lengths.</p></div>
+<p>Custom firmware for the Novation Circuit Rhythm.</p>
+<p class="pdf"><a href="{PDF_URL}">Download the PDF</a></p></div>
 <h3>Contents</h3>
 <ul class="toc">
 <li><span>Start here: back up, install, how to read this manual</span><span>@S@</span></li>
@@ -1680,5 +1688,13 @@ straight one: 1/8D is 1/8 + 1/16. Each Grid FX pad keeps its own setting, and th
     return OUT
 
 
+def print_pdf():
+    subprocess.run([CHROME, "--headless", "--no-pdf-header-footer", "--generate-pdf-document-outline",
+                    f"--print-to-pdf={PDF}", OUT.as_uri()], check=True, capture_output=True)
+    shutil.copyfile(PDF, SITE.with_name(PDF.name))
+    return PDF
+
+
 if __name__ == "__main__":
     print(build())
+    print(print_pdf())
