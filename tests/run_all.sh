@@ -15,15 +15,14 @@ export RH_GRANULAR=$(grep -q '"integration_version": 1' firmware/$b/manifest.jso
 export RH_FILETOOLS=$(grep -q '"filetools"' firmware/$b/manifest.json && echo 1 || echo 0)
 STOCK=remix/stock/circuitrhythm-firmware-5706-STOCK.bin
 RAM=remix/stock/rhythm-ram-frd1-synced.bin
-LOG=buildtmp/$b-memaudit.txt; mkdir -p buildtmp; rm -f "$LOG"
+LOG=buildtmp/$b-memaudit.txt; mkdir -p buildtmp; rm -f "$LOG" "$LOG".*
 fail=0
 run() { r=$("$@" 2>&1 | tail -1); echo "$r" | grep -q "ALL PASS" || fail=1; echo "$r"; }
-for t in smpads tmenu pageclear trackreset clearbrightness clkci countin diagread resetcontrols srcount stepmarker steppage trackpulse playfix_ours $( [ -n "$(grep -o "\"upguard\"" firmware/$b/manifest.json)" ] && echo upguard ) $( grep -q "\"mutset\"" firmware/$b/manifest.json && echo mutset ) $( grep -q "\"stepmut\"" firmware/$b/manifest.json && echo stepmut ) $( grep -q '"quantize"' firmware/$b/manifest.json && echo quantize ) $( grep -q '"undo": {' firmware/$b/manifest.json && echo undo ) $( grep -q '"trackdup": {' firmware/$b/manifest.json && echo trackdup )  $( grep -q '"looper": {' firmware/$b/manifest.json && echo looper ) $( grep -q "\"gfxmix\"" firmware/$b/manifest.json && echo gfxmix ) $( grep -q '"stretch": {' firmware/$b/manifest.json && echo stretch_arm ) $( grep -q '"filetools"' firmware/$b/manifest.json && echo filetools ) $( grep -q '"noeasystart"' firmware/$b/manifest.json && echo noeasystart ); do
-  echo -n "$t: "; RH_BUILD=$b RH_MEMAUDIT=$LOG run "$PY" tests/emu_$t.py $STOCK firmware/$b/rhythmplus-$B.bin $RAM
-done
-echo -n "ramaudit: "; run "$PY" tests/emu_ramaudit.py $b $LOG
-for t in dspboot $( grep -q "\"midimerge\"" firmware/$b/manifest.json && echo midimerge ) $( grep -q '"dsppack"' firmware/$b/manifest.json && echo dsppack ) $( grep -q "\"gfxsplit\"" firmware/$b/manifest.json && echo gfxsplit ) mixmove dspmap $( grep -q "\"loopfade\"" firmware/$b/manifest.json && echo loopfade ) $( grep -q "\"drone\"" firmware/$b/manifest.json && echo drone ) $( grep -q "\"xf_words\"" firmware/$b/manifest.json && echo loopxf ) $( grep -q "\"pvloop\"" firmware/$b/manifest.json && echo preview ) $( grep -q '"stretch": {' firmware/$b/manifest.json && echo stretch_entry stretch_route stretch_load ) $( grep -q '"scan_home"' firmware/$b/manifest.json && echo granular_scanhome ) $( grep -q '"mode_fade"' firmware/$b/manifest.json && echo granular_modefade ) $( grep -q '"scan_centre"' firmware/$b/manifest.json && echo granular_oneshot_home ); do echo -n "$t: "; run "$PY" tests/emu_$t.py $b; done
-# Connected-Granular builds: the editor, Granular and storage tests, 8 at a time, judged by exit code.
+# All suites in one pool, 6 at a time, the looper first (the longest); each firmware suite writes its own audit log, joined for ramaudit.
+export PY b B STOCK RAM LOG
+arm="smpads tmenu pageclear trackreset clearbrightness clkci countin diagread resetcontrols srcount stepmarker steppage trackpulse playfix_ours $( [ -n "$(grep -o "\"upguard\"" firmware/$b/manifest.json)" ] && echo upguard ) $( grep -q "\"mutset\"" firmware/$b/manifest.json && echo mutset ) $( grep -q "\"stepmut\"" firmware/$b/manifest.json && echo stepmut ) $( grep -q '"quantize"' firmware/$b/manifest.json && echo quantize ) $( grep -q '"undo": {' firmware/$b/manifest.json && echo undo ) $( grep -q '"trackdup": {' firmware/$b/manifest.json && echo trackdup )  $( grep -q '"looper": {' firmware/$b/manifest.json && echo looper ) $( grep -q '"scales": {' firmware/$b/manifest.json && echo scales ) $( grep -q '"dotrep": {' firmware/$b/manifest.json && echo dotrep ) $( grep -q '"mutkey": true' firmware/$b/manifest.json && echo mutkey ) $( grep -q '"dotgate": {' firmware/$b/manifest.json && echo dotgate ) $( grep -q '"ratemax": {' firmware/$b/manifest.json && echo ratemax ) $( grep -q "\"gfxmix\"" firmware/$b/manifest.json && echo gfxmix ) $( grep -q '"stretch": {' firmware/$b/manifest.json && echo stretch_arm ) $( grep -q '"filetools"' firmware/$b/manifest.json && echo filetools ) $( grep -q '"noeasystart"' firmware/$b/manifest.json && echo noeasystart )"
+dsp="dspboot $( grep -q "\"midimerge\"" firmware/$b/manifest.json && echo midimerge ) $( grep -q '"dsppack"' firmware/$b/manifest.json && echo dsppack ) $( grep -q "\"gfxsplit\"" firmware/$b/manifest.json && echo gfxsplit ) mixmove dspmap $( grep -q "\"loopfade\"" firmware/$b/manifest.json && echo loopfade ) $( grep -q "\"drone\"" firmware/$b/manifest.json && echo drone ) $( grep -q "\"xf_words\"" firmware/$b/manifest.json && echo loopxf ) $( grep -q "\"pvloop\"" firmware/$b/manifest.json && echo preview ) $( grep -q '"stretch": {' firmware/$b/manifest.json && echo stretch_entry stretch_route stretch_load ) $( grep -q '"scan_home"' firmware/$b/manifest.json && echo granular_scanhome ) $( grep -q '"mode_fade"' firmware/$b/manifest.json && echo granular_modefade ) $( grep -q '"scan_centre"' firmware/$b/manifest.json && echo granular_oneshot_home )"
+# Connected-Granular builds also run the editor, Granular and storage tests, judged by exit code.
 M=firmware/$b/manifest.json
 if grep -q '"arm_kernel"' $M; then
   has() { grep -q "\"$1\"" $M; }
@@ -46,8 +45,15 @@ if grep -q '"arm_kernel"' $M; then
   has scan_dsp && list="$list scan_dsp fx_scan_page"
   has overdub_dsp && list="$list overdub_dsp"
   has zeros && list="$list zeros"
-  export PY
-  out=$(for t in $list; do echo $t; done | xargs -P 8 -I{} bash -c '"$PY" tests/emu_{}.py '"$b"' >/dev/null 2>&1; echo "{} $?"' | sort)
+fi
+list=${list:-}
+res=$( { for t in $arm; do echo "a $t"; done | grep -x "a looper"; for t in $arm; do echo "a $t"; done | grep -vx "a looper"; for t in $dsp; do echo "d $t"; done; for t in $list; do echo "e $t"; done; } | xargs -P 6 -L 1 bash -c 'case $0 in a) r=$(RH_BUILD=$b RH_MEMAUDIT=$LOG.$1 "$PY" tests/emu_$1.py $STOCK firmware/$b/rhythmplus-$B.bin $RAM 2>&1 | tail -1);; d) r=$("$PY" tests/emu_$1.py $b 2>&1 | tail -1);; e) "$PY" tests/emu_$1.py $b >/dev/null 2>&1; r="exit $?";; esac; echo "$0 $1: $r"')
+for t in $arm; do r=$(echo "$res" | grep -m1 "^a $t: " | cut -c3-); echo "$r"; echo "$r" | grep -q "ALL PASS" || fail=1; done
+cat "$LOG".* > "$LOG" 2>/dev/null; rm -f "$LOG".*
+echo -n "ramaudit: "; run "$PY" tests/emu_ramaudit.py $b $LOG
+for t in $dsp; do r=$(echo "$res" | grep -m1 "^d $t: " | cut -c3-); echo "$r"; echo "$r" | grep -q "ALL PASS" || fail=1; done
+if [ -n "$list" ]; then
+  out=$(echo "$res" | grep "^e " | cut -c3- | sed "s/: exit / /" | sort)
   bad=$(echo "$out" | grep -v " 0$" || true)
   echo "editor and Granular tests: $(echo "$out" | wc -l) run${bad:+, failed: $(echo $bad)}"
   [ -z "$bad" ] || fail=1

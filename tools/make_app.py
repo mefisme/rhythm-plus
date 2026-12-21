@@ -28,12 +28,9 @@ SITE = HERE / "docs" / "index.html"
 # Keep the stable entry. When an in-development build passes hardware testing,
 # replace the previous in-development entry with the new baseline.
 BUILDS = (
-    ("A342", "stable", HERE / "firmware" / "a342",
-     "Páginas Filter, Pitch y Extras en el editor de parámetros de pista. MIDI Merge. Cuantizar el patrón. Scrub con cues: saltos a tiempo y bucles que siguen solos. Los ajustes del pack interno se guardan en la tarjeta SD.",
-     "Filter, Pitch and Extras pages in the Track Parameter Editor. MIDI Merge. Pattern quantize. Cue scrub: timed jumps and loops that keep going. Internal pack settings kept on the SD card."),
-    ("A355", "test", HERE / "firmware" / "a355",
-     "A342 con deshacer y rehacer para el patrón, también los cambios a mano, duplicar una pista completa y un looper: pistas con 8 loops que se graban desde las entradas, con overdub. Cargar un proyecto o un pack para antes el looper.",
-     "A342 with undo and redo for the pattern, changes by hand too, duplicate for a whole track, and a looper: tracks with 8 loops recorded from the inputs, with overdub. A project or pack load stops the looper first."),
+    ("A367", "stable", HERE / "firmware" / "a367",
+     "Páginas Filter, Pitch y Extras en el editor de parámetros de pista. MIDI Merge. Cuantizar el patrón. Scrub con cues. Deshacer y rehacer. Duplicar una pista completa. Pistas de looper con overdub. Escalas en la vista Note: Step Mutate deja las notas en la escala. Beat Repeat y Gater con valores con puntillo. Los ajustes del pack interno se guardan en la tarjeta SD.",
+     "Filter, Pitch and Extras pages in the Track Parameter Editor. MIDI Merge. Pattern quantize. Cue scrub. Undo and redo. Duplicate a whole track. Looper tracks with overdub. Note scales in the Note View: Step Mutate keeps notes in the scale. Dotted Beat Repeat and Gater lengths. Internal pack settings kept on the SD card."),
 )
 
 INSTALLER = APP / "installer.js"

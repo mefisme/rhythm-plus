@@ -95,7 +95,8 @@ def build(origin=ORIGIN,pages=False,page_pad=29,assign=False,state_address=0,sto
     work=ROOT/(('buildtmp/granular-owner' if origin==ORIGIN else f'buildtmp/granular-owner-{origin:08x}')+('-pages' if pages else '')+f'-pad{page_pad}-assign{int(assign)}')
     work.mkdir(parents=True,exist_ok=True)
     policy=(b'trim-standalone-v1' if trim_unused else b'')+(b'fine-v1' if fine_controls else b'')+(b'fine-all-v1' if fine_all else b'')+(b'no-burst-v1' if no_burst else b'')+(b'turn-bar-v1' if turn_bar else b'')+(b'dark-spare-v1' if dark_spare else b'')+(b'easy-zones-v1' if easy_zones else b'')+(b'stock-bar-v1' if stock_bar else b'')+(b'zone-pads-v1' if zone_pads else b'')+(b'full-freeze-v1' if full_freeze else b'')+(b'shift-tap-v1' if shift_tap else b'')+(b'sticky-assign-v1' if sticky_assign else b'')+(b'stretch-v2-%x'%stretch_on if stretch_on else b'')+(b'oneshot-scan-v1' if ONESHOT_SCAN() else b'')+(b'load-direct-v%d'%LOAD_DIRECT() if LOAD_DIRECT() else b'')+(b'load-times-v1' if LOAD_TIMES() else b'')+(b'leave-queue-%d'%LEAVE_QUEUE() if LEAVE_QUEUE() else b'')+(b'replace-ack-v1' if REPLACE_ACK() else b'')+(b'leave-fade-%d'%LEAVE_FADE() if LEAVE_FADE() else b'')+(b'route-sweep-v1' if ROUTE_SWEEP() else b'')+(b'carry-v1' if CARRY() else b'')+(b'soft-leave-v1' if SOFT_LEAVE() else b'')+(b'keep-choke-v1' if KEEP_CHOKE() else b'')+(b'load-busy-v1' if LOAD_BUSY() else b'')+(b'stretch-handoff-v1' if STRETCH_HANDOFF() else b'')+(b'scan-home-v1' if SCAN_HOME() else b'')+(b'steady-switch-v1' if STEADY_SWITCH() else b'')+(b'mode-fade-v1' if MODE_FADE() else b'')+(b'scan-clock-v1' if SCAN_CLOCK() else b'')+(b'scan-centre-v1' if SCAN_CENTRE() else b'')+(b'scan-lock-v1' if SCAN_LOCK() else b'')+(b'scan-each-v1' if SCAN_EACH() else b'')+(b'track-copy-v1' if TRACK_COPY() else b'')
-    digest=hashlib.sha256(source.read_bytes()+b'zig0.13-thumb-m7-Oz-v3'+struct.pack('<13I',origin,pages,page_pad,assign,state_address,storage_address,held_address,menu_pulse,view_colors,remember_views,reverse_cycle,editor_settings,menu_address)+policy+(b'filter-editor-probe-v1' if filter_probe else b'')+(b'pitch-editor-settings-v1' if pitch_probe else b'')+(b'ring-editor-settings-v1' if ring_probe else b'')+(b'scan-settings-v1' if scan_probe else b'')).hexdigest()
+    near2=os.environ.get('RH_NEAR2')=='1'   # stock calls by address as a plain bl
+    digest=hashlib.sha256(source.read_bytes()+(b'near2' if near2 else b'')+b'zig0.13-thumb-m7-Oz-v3'+struct.pack('<13I',origin,pages,page_pad,assign,state_address,storage_address,held_address,menu_pulse,view_colors,remember_views,reverse_cycle,editor_settings,menu_address)+policy+(b'filter-editor-probe-v1' if filter_probe else b'')+(b'pitch-editor-settings-v1' if pitch_probe else b'')+(b'ring-editor-settings-v1' if ring_probe else b'')+(b'scan-settings-v1' if scan_probe else b'')).hexdigest()
     metadata=work/'kernel.json'
     if metadata.exists():
         cached=json.loads(metadata.read_text())
@@ -111,7 +112,12 @@ def build(origin=ORIGIN,pages=False,page_pad=29,assign=False,state_address=0,sto
         roots-={'c_gr_'+name for name in ('owner_size','owner_epoch','owner_mode','owner_flags',
             'owner_set_flags','params_word','ui_size','ui_pad','runtime_size')}
     sections=(' '.join('KEEP(*(.text.'+name+'))' for name in sorted(roots))+' *(.text*) *(.rodata*)') if editor_settings else 'KEEP(*(.text*)) KEEP(*(.rodata*))'
-    script.write_text(f'SECTIONS {{ . = 0x{origin:x}; .text : {{ {sections} }} /DISCARD/ : {{ *(.ARM.exidx*) *(.ARM.extab*) *(.comment*) *(.note*) }} }}')
+    near_names={}
+    if near2:
+        from stepmut import near_casts
+        text,near_names=near_casts(source.read_text(),{})
+        source=work/'near2_granular_owner.c';source.write_text(text)
+    script.write_text(''.join(f'{k} = {v|1:#x}; ' for k,v in near_names.items())+f'SECTIONS {{ . = 0x{origin:x}; .text : {{ {sections} }} /DISCARD/ : {{ *(.ARM.exidx*) *(.ARM.extab*) *(.comment*) *(.note*) }} }}')
     zig=Path(os.environ.get('RH_ZIG',ROOT/'buildtmp/zig-toolchain/ziglang/zig.exe'))
     env=os.environ.copy();env.update(ZIG_GLOBAL_CACHE_DIR=str(work/'zig-global'),ZIG_LOCAL_CACHE_DIR=str(work/'zig-local'))
     args=[str(zig),'cc','-target','thumb-freestanding-eabi','-mcpu=cortex_m7','-mthumb','-Oz','-g','-fno-lto',

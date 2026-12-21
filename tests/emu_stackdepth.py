@@ -13,12 +13,12 @@ sys.path[:0] = [str(HERE / "tests"), str(HERE / "modules"), str(HERE / "remix" /
 import emu_fx_native_edges as F  # noqa: E402   (sets RH_BUILD from argv[1])
 M, G, SM = F.E, F.G, F.SM
 from emu_playfix import STACK  # noqa: E402
-from unicorn import UC_HOOK_MEM_WRITE  # noqa: E402
 
 LIMIT = int(os.environ.get("RH_STACK_LIMIT", 1280))
 TICK = 0x20000820                                         # the ms counter the Granular page's hold timer reads
 DOWN = 19
 SP0 = STACK + 0xF0000
+DEPTH, PAINT = 0x1000, b"\xA5\x5A\xC3\x3C"
 
 
 def main():
@@ -27,16 +27,17 @@ def main():
     gr = M.MAN["report"]["granular"]
     menu, slot = int(gr["ui"]["menu"], 16), int(gr["bridge"]["slot"], 16)
     ui_frame = gr["arm_kernel"]["labels"]["c_gr_runtime_ui_frame"]
-    low = [SP0]
-    uc.hook_add(UC_HOOK_MEM_WRITE, lambda u, k, a, n, v, d: low.__setitem__(0, min(low[0], a)), None, STACK, SP0)
+    paint = PAINT * (DEPTH // 4)                         # a write hook on the stack makes Unicorn run some stock code wrongly
     head = M.rhbuild.bl_target(bytearray(fw), M.C.LED_CALLS[0])
     out_fn = M.rhbuild.bl_target(bytearray(fw), M.T.OUT_CALL)
     deep, settings = {}, {}
 
     def note(name, fn):
-        low[0] = SP0
+        uc.mem_write(SP0 - DEPTH, paint)
         fn()
-        deep[name] = max(deep.get(name, 0), SP0 - low[0])
+        used = bytes(uc.mem_read(SP0 - DEPTH, DEPTH))
+        low = next((i & ~3 for i in range(DEPTH) if used[i] != paint[i]), DEPTH)
+        deep[name] = max(deep.get(name, 0), DEPTH - low)
 
     def frame():
         M.led(uc, head)

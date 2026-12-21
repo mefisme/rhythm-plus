@@ -30,5 +30,20 @@ def where(img, paddr):
     return _where(img, paddr)
 
 
+def sent(img, report, key):
+    """the upstream sent(), with a late-packed block A read as sent"""
+    import dsppack
+    n, ws = words(img)
+    out = [n, 0] + ws
+    for at in report[key].get("blocks") or [report[key][k] for k in ("blk_a", "blk_b")]:
+        raw = dsppack.late_raw(img, int(at, 16))
+        if raw is None:
+            o = int(at, 16) - BASE
+            raw = bytes(img[o:o + 3 * (int.from_bytes(img[o + 1:o + 3], "big") + 2)])
+        out += [int.from_bytes(raw[3 * i:3 * i + 3], "big") for i in range(len(raw) // 3)]
+    return out
+
+
 _upstream.words = words
 _upstream.where = where
+_upstream.sent = sent

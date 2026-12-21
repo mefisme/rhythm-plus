@@ -12,6 +12,16 @@ typedef uint32_t u32;
 #else
 #define NIG
 #endif
+#if SPLIT                                   /* these four are in the second piece: SPLIT 2 builds it, SPLIT 1 calls it */
+#define used c_lh_used
+#define unit c_lh_unit
+#define lamp c_lh_lamp
+#define fill c_lh_fill
+#define HS
+#else
+#define HS static
+#endif
+#define HELPERS (SPLIT != 1)                /* this piece holds them */
 
 /* the stock's code and other modules', at the addresses of loopers.py's CODE */
 extern volatile u8 *GET(u32 store, u32 item);
@@ -113,6 +123,17 @@ struct state {                              /* STATE, 52 B, 72 with overdub, 84 
 #if GUARD
     u32 fresh[4];                           /* samples recorded since the project was loaded or saved, a bit a slot: no file plays them */
 #endif
+#if BEATS
+    u32 beat;                               /* REC, LAYER: 1 = len, left and rounds count beats, not bars */
+    u8 sw[8];                               /* a track's loop + 1 that starts at the next bar, 0 = none */
+#endif
+#if PUNCH
+    u32 at;                                 /* REC: the pulse in the bar the take started on; LAYER: the one a round starts on */
+    u32 pb;                                 /* this pulse's place in the bar */
+#endif
+#if KEEP
+    u32 back;                               /* (track << 3 | loop) + 1 of a tapped loop with no step: c_lp_out gives it back, 0 = none */
+#endif
 };
 __attribute__((always_inline, const)) static inline volatile struct state *state(void)
 {
@@ -129,7 +150,11 @@ __attribute__((always_inline, const)) static inline volatile struct state *state
 #define BLK_N 26
 #define ON 1
 #define OPEN 8                              /* with bars: no set length, a take ends with a tap */
+#define DUB 16                              /* a take goes on as an overdub of itself, from the loop's first pass */
 #define MAX_BARS 8
+#define BAR 96                              /* pulses */
+#define BEAT 24
+#define BEAT_MAX 16                         /* a take of no set length ends on a beat up to here, then on a bar */
 NI static volatile u8 *blk(u32 i) { return (volatile u8 *)(RRT() + BLK_OFF + i); }
 NI static u32 looper(u32 t) { return (*blk(B_TRK + t) & ON) && t != FXTRK(); }
 NI static u32 length(u32 t) { return *blk(B_TRK + t) >> 1 & 3; }
@@ -147,7 +172,7 @@ NI static u32 hit(u32 t, u32 p)             /* the pattern has a step that plays
 }
 NI static u32 full(u32 slot) { return *(volatile u32 *)GET(FULL, slot >> 5) >> (slot & 31) & 1; }
 #if GUARD
-static u32 used(u32 slot, u32 t0, u32 p0);
+HS u32 used(u32 slot, u32 t0, u32 p0);
 #define taken(s) (full(s) || used(s, 8, 8))     /* a step that plays an empty slot would play the new take */
 #else
 #define taken full
@@ -164,7 +189,8 @@ NIG static u32 empty_slot(void)             /* the last one; 0 = none */
 #endif
 #if MARK
 #define B_MARK (8 * (NSTEP - 1) + 5)        /* a loop's slot, also kept in its last step: a new first step loses it */
-static u32 used(u32 slot, u32 t0, u32 p0)   /* a step of another pattern than (t0, p0) plays it, or another track has it selected */
+#if HELPERS
+HS u32 used(u32 slot, u32 t0, u32 p0)       /* a step of another pattern than (t0, p0) plays it, or another track has it selected */
 {
     for (u32 t = 0; t < 8; t++) {
         u32 own = item(R32(PLAYERS + 0x190 * t + 0x60), 0);
@@ -179,6 +205,7 @@ static u32 used(u32 slot, u32 t0, u32 p0)   /* a step of another pattern than (t
     }
     return 0;
 }
+#endif
 #else
 static u32 used(u32 slot, u32 t0, u32 p0)   /* by a track or by another pattern than (t0, p0) */
 {
@@ -229,9 +256,15 @@ NI static void mode(u32 m) { CORE0_WRITE(0, m << 8, OD_MODE); }
 NI static void let_go(void)                 /* the recorder gets its slot back, so that its stop saves the sample */
 {
     mode(0);
+#if ODPEAK
+    DSP_WRITE(0, 0x7FFFFF00, 0x371F2 + S->slot);   /* before the stop: its level step reads the peak in its first block */
+    DSP_WRITE(0, S->slot << 8, OD_RECSLOT);
+    end_take();
+#else
     DSP_WRITE(0, S->slot << 8, OD_RECSLOT);
     end_take();
     DSP_WRITE(0, 0x7FFFFF00, 0x371F2 + S->slot);
+#endif
 }
 NI static void wind_up(void)
 {
@@ -291,14 +324,14 @@ NI static void halt(u32 pack)
     S->tag = HELD;
 }
 /* the stock's project events (this + 4, event, ...): + 0x38 loads, refused while + 0x48's item 1 is 2 */
-__attribute__((used)) static void pm_event(u32 o, u32 ev)
+__attribute__((__used__)) static void pm_event(u32 o, u32 ev)
 {
     o -= 4;
     if (ev == R32(o + 0x38) && item(R32(o + 0x48), 1) != 2)
         halt(0);
 }
 /* the stock's pack events (this + 8, event, ...): + 0x34 loads, refused while + 0x24's item 1 is 2 */
-__attribute__((used)) static void pk_event(u32 o, u32 ev)
+__attribute__((__used__)) static void pk_event(u32 o, u32 ev)
 {
     o -= 8;
     if (ev == R32(o + 0x34) && item(R32(o + 0x24), 1) != 2)
@@ -340,7 +373,11 @@ static void begin(void)
 {
     if (!idle())
         return;                             /* again at the next bar */
-#if BARS
+#if BEATS
+    S->len = S->stop = S->last = S->loud = 0;
+    S->beat = *blk(B_TRK + S->t) & OPEN ? 1 : 0;
+    S->left = S->beat ? MAX_BARS * 4 : 1u << length(S->t);
+#elif BARS
     S->len = S->stop = S->last = S->loud = 0;
     S->left = *blk(B_TRK + S->t) & OPEN ? MAX_BARS : 1u << length(S->t);
 #else
@@ -365,6 +402,10 @@ static u32 still(void) { return DSP_READ(0, REC_SLOT_AT) >> 8 == S->slot; }     
    The gain as P:$CC7 works it out. Its step reads the peak, so that word may only go up. */
 static void louder(void)
 {
+#if DUBS
+    if (*blk(B_TRK + S->t) & DUB)
+        return;
+#endif
     if (!DSP_READ(0, REC_FROM_AT) || !still())
         return;
     u32 peak = DSP_READ(0, PEAK_AT + S->slot) >> 8, lead;
@@ -380,10 +421,18 @@ static void louder(void)
     S->loud = 1;
 }
 #endif
+#if DUBS
+NI HS u32 unit(u32 t, u32 p);
+NI static u32 bars(u32 t, u32 p);
+#endif
 static void finish(void)                    /* just before the pulse that plays the loop's first step */
 {
     static const u8 SPEED[4] = { 3, 5, 7, 7 };      /* 1/16, 1/8, 1/4, 1/4 */
     u32 t = S->t, p = S->p, s = S->slot, n = S->len, rec = R32(RECS + 4 * t);
+#if DUBS
+    u32 dub = *blk(B_TRK + t) & DUB && !S->loud && still();     /* the recorder stays on until the overdub ends */
+    if (!dub) {
+#endif
 #if BARS
     if (!S->loud)
         DSP_WRITE(0, 0x7FFFFF00, PEAK_AT + s);      /* full scale: the level stays as recorded */
@@ -393,6 +442,10 @@ static void finish(void)                    /* just before the pulse that plays 
         refuse();
         return;
     }
+#if DUBS
+    } else
+        S->phase = OFF;                     /* as end_take, so that clearing the old steps leaves the recorder on */
+#endif
 #if !BARS
     DSP_WRITE(0, 0x7FFFFF00, 0x371F2 + s);  /* the sample's peak: full scale, the level stays as recorded */
 #endif
@@ -404,9 +457,29 @@ static void finish(void)                    /* just before the pulse that plays 
 #if MARK
     q[B_MARK] = (u8)s;
 #endif
+#if PUNCH
+    u32 m = S->beat && n > BEAT_MAX ? n & ~3u : n, k = 0;          /* whole bars: the step of the beat it started on */
+    if (S->beat && !(m & 3))
+        k = S->at / BEAT * (m == 4 ? 4 : m == 8 ? 2 : 1);
+    u8 *w = q + 8 * k;
+    w[0] = STEP_NOTE; w[1] = GATE_MAX; w[2] = 1; w[3] = 127; w[4] = 7; w[5] = (u8)s;
+#else
     q[0] = STEP_NOTE; q[1] = GATE_MAX; q[2] = 1; q[3] = 127; q[4] = 7; q[5] = (u8)s;
+#endif
     q[P_START] = 0;
-#if BARS
+#if BEATS
+    q[P_MODE] = 0;
+    if (S->beat && n > BEAT_MAX)            /* a full pack cut it */
+        n &= ~3u;
+    if (S->beat && n & 3) {                 /* 4 steps of 1/16 a beat, from 5 beats 2 of 1/8 */
+        q[P_END] = (u8)((n <= 4 ? 4 : 2) * n - 1);
+        q[P_SPEED] = n <= 4 ? 3 : 5;
+    } else {
+        if (S->beat)
+            n >>= 2;
+        q[P_END] = (u8)(n < 3 ? 15 : 4 * n - 1); q[P_SPEED] = SPEED[n < 3 ? n - 1 : 2];
+    }
+#elif BARS
     q[P_MODE] = 0;
     q[P_END] = (u8)(n < 3 ? 15 : 4 * n - 1); q[P_SPEED] = SPEED[n < 3 ? n - 1 : 2];
 #else
@@ -414,8 +487,34 @@ static void finish(void)                    /* just before the pulse that plays 
 #endif
     *blk(B_MAP + (s >> 3)) |= 1 << (s & 7);
     RELOAD(rec);
+#if BEATS
+    S->sw[t] = 0;
+#endif
     chain(t, p, 0);
+#if PUNCH
+    u32 len = LENGTH(ENG, t, p | p << 8), at = S->pb;     /* whole bars: the pattern on the bars, its step next */
+    if (S->beat && m & 3)                   /* a loop of beats starts here */
+        at = 0;
+    else if (at > S->at)
+        at += len - BAR;
+    LOCATE(ENG, t, (at + len - 1) % len, 0);
+#if DUBS
+    if (dub) {                              /* rounds of the take's own slot, as from an overdub's second round */
+        S->phase = LAYER;
+        S->src = s;
+        S->round = 2;
+        S->end = 0;
+        S->beat = unit(t, p) == BEAT;
+        S->left = bars(t, p);
+        CORE0_WRITE(0, s << 8, OD_MODE + 1);
+        CORE0_WRITE(0, s << 8, OD_MODE + 2);
+        CORE0_WRITE(0, t << 8, OD_TRACK);
+        mode(2);
+    }
+#endif
+#else
     LOCATE(ENG, t, LENGTH(ENG, t, p | p << 8) - 1, 0);
+#endif
 #if OVER && !TAP
     if (S->end) {
         S->src = s;
@@ -448,12 +547,79 @@ NI static void forget(u32 s)                /* a sample of the looper that no st
         drop(s);
     }
 }
+#if KEEP
+NI static u32 keeps(u32 t, u32 p)           /* the loop's sample, when the looper recorded it and it is there; above 127 = none */
+{
+    u32 s = loop_slot(t, p);
+    return made_here(s) && full(s) && !(S->phase && S->t == t && S->p == p) ? s : 255;
+}
+NI static u32 kept(u32 t, u32 p) { return !hit(t, p) && keeps(t, p) < 128; }
+/* steps turned on in a loop play its sample at its own speed */
+#if HELPERS
+NI HS void fill(u32 t)
+{
+    for (u32 p = 0; p < 8; p++) {
+        u32 s = keeps(t, p), n = 0;
+        u8 *q = pattern(t, p);
+        for (u32 i = 0; s < 128 && i < NSTEP - 2; i++)      /* steps 31 and 32 hold the loop's slots */
+            if (q[8 * i + 2] && q[8 * i + 5] > 127) {
+                q[8 * i] = STEP_NOTE; q[8 * i + 1] = GATE_MAX; q[8 * i + 5] = (u8)s;
+                n = 1;
+            }
+        if (n)
+            RELOAD(R32(RECS + 4 * t));
+    }
+}
+#else
+void fill(u32 t);
+#endif
+#endif
+#if BEATS
+/* pulses between the points where an overdub can start: a bar, or a beat when the pattern is not whole bars; 0 = none.
+   The stock's step can show one step late, so a beat needs at least 2 steps. */
+#if HELPERS
+NI HS u32 unit(u32 t, u32 p)
+{
+    u32 n = LENGTH(ENG, t, p | p << 8);
+    u8 *q = pattern(t, p);
+    if (!(n % BAR))
+        return BAR;
+    return n % BEAT || n / (((q[P_END] - q[P_START]) & 31) + 1) > BEAT / 2 ? 0 : BEAT;
+}
+#else
+NI HS u32 unit(u32 t, u32 p);
+#endif
+NI static u32 bars(u32 t, u32 p)            /* the pattern's length in units, 0 = none */
+{
+    u32 u = unit(t, p);
+    return u ? LENGTH(ENG, t, p | p << 8) / u : 0;
+}
+NI static u32 stays(u32 t, u32 p)           /* p plays next, and no chain */
+{
+    if (S->sw[t])
+        return S->sw[t] - 1u == p;
+    return (*(volatile u32 *)GET(R32(ENG + O_CHAINS), t) & 0xFFFF) == (p | p << 8);
+}
+/* track t plays loop p next: after a pattern that is not whole bars, from the next bar, so the loops stay on the bars */
+NI static void go_to(u32 t, u32 p)
+{
+    u32 now = item(R32(ENG + O_POS + 4 * t), 0);
+    S->sw[t] = 0;
+    if (playing() && p != now && LENGTH(ENG, t, now | now << 8) % BAR) {
+        S->sw[t] = (u8)(p + 1);
+        p = now;
+    }
+    chain(t, p, playing() != 0);
+}
+#else
 NI static u32 bars(u32 t, u32 p)            /* 0: the pattern is not a number of bars */
 {
     u32 n = LENGTH(ENG, t, p | p << 8);
     return n % 96 ? 0 : n / 96;
 }
-#if TAP
+#endif
+#if BEATS
+#elif TAP
 NI static u32 stays(u32 t, u32 p) { return (*(volatile u32 *)GET(R32(ENG + O_CHAINS), t) & 0xFFFF) == (p | p << 8); }     /* p plays next, and no chain */
 #else
 NI static u32 next_of(u32 t) { return item(R32(ENG + O_CHAINS), t) & 7; }
@@ -463,6 +629,38 @@ NI static u32 next_of(u32 t) { return item(R32(ENG + O_CHAINS), t) & 7; }
 #define LENGTH_AT 0x30001u                  /* shared: + 4 x slot, a sample's length */
 #define FREE_AT 0x371D1u                    /* shared: the pages that are free */
 /* a pulse that starts a bar, overdub armed: the first round starts with the loop */
+#if PUNCH
+NI static u32 lead(u32 t, u32 p)            /* the step that plays the loop, 0 = the first or none */
+{
+    u8 *q = pattern(t, p);
+    u32 s = loop_slot(t, p), n = ((q[P_END] - q[P_START]) & 31) + 1;
+    for (u32 i = 0; i < n; i++)
+        if (q[8 * i + 2] && q[8 * i + 5] == s)
+            return i;
+    return 0;
+}
+#endif
+#if BEATS
+/* pb: the pulse in the bar; BAR: p starts on this pulse. A loop that waits for the bar starts only from switch_at_bar. */
+static void first_round(u32 pb)
+{
+    u32 t = S->t, p = S->p, at = R32(ENG + O_POS + 4 * t), step = item(at, 1), s;
+    if (!stays(t, p)) {
+        S->phase = OFF;
+        return;
+    }
+    u32 q = item(at, 0);                    /* at a switch the pattern before p, at its end */
+#if PUNCH
+    u32 k = lead(t, p), off = k * (LENGTH(ENG, t, p | p << 8) / (((pattern(t, p)[P_END] - pattern(t, p)[P_START]) & 31) + 1));
+    if (k) {                                /* a punched-in loop: the round starts when its step plays; the step shows one late at most */
+        if (pb == BAR || S->sw[t] || q != p || pb != off % BAR || k - 1 - step > 1 || !idle())
+            return;
+    } else
+#endif
+    if (pb == BAR ? !idle() : S->sw[t] || (q != p && !step) || !bars(t, q) || pb % unit(t, q) || (step && step + 2 <= pattern(t, q)[P_END]) || !idle())
+        return;
+    s = empty_slot();
+#else
 static void first_round(void)
 {
     u32 t = S->t, p = S->p, at = R32(ENG + O_POS + 4 * t), step = item(at, 1), s = empty_slot();
@@ -470,6 +668,8 @@ static void first_round(void)
         S->phase = OFF;
         return;
     }
+#endif
+#if !BEATS
 #if TAP > 1
     u32 q = item(at, 0);                    /* at a switch the pattern before p, at its end */
     if ((q != p && !step) || !bars(t, q) || (step && step + 2 <= pattern(t, q)[P_END]) || !idle())
@@ -477,6 +677,7 @@ static void first_round(void)
     if (item(at, 0) != p || (step && step + 2 <= pattern(t, p)[P_END]) || !idle())
 #endif
         return;                             /* the last pulse of a pattern shows its last step or the one before; 0 = Play */
+#endif
 #if BARS
     u32 len = DSP_READ(0, LENGTH_AT + 4 * loop_slot(t, p)) >> 20, left = DSP_READ(0, FREE_AT) >> 8;
     if (left < len + 2)                     /* pages of 4,096 samples */
@@ -487,6 +688,12 @@ static void first_round(void)
         refuse_over();
         return;
     }
+#if BEATS
+    S->beat = unit(t, p) == BEAT;
+#endif
+#if PUNCH
+    S->at = off % BAR;
+#endif
     if (S->made && loop_slot(t, p) == S->src)
         forget(S->made - 1);                /* an overdub of this loop that was undone */
     S->src = loop_slot(t, p);
@@ -581,6 +788,12 @@ static void over_tap(u32 t)
 NI static void tap(u32 t, u32 p)
 {
     u32 ph = S->t == t && S->p == p ? S->phase : OFF;
+#if KEEP
+    if (kept(t, p)) {                       /* no step, but its sample: it comes back, never recorded over */
+        S->back = (t << 3 | p) + 1;
+        return;
+    }
+#endif
     if (ph == WAIT)
         cancel();
     else if (ph == REC)
@@ -592,7 +805,11 @@ NI static void tap(u32 t, u32 p)
     else if (hit(t, p) && !(stays(t, p) && (TAP > 1 || item(R32(ENG + O_POS + 4 * t), 0) == p) && loop_slot(t, p) < 128)) {
         if (S->phase == ARMED && S->t == t)
             S->phase = OFF;
+#if BEATS
+        go_to(t, p);
+#else
         chain(t, p, playing() != 0);
+#endif
     } else if (ph == CLOSE || S->phase == REC || S->phase > ARMED || !empty_slot() || (hit(t, p) && (!full(loop_slot(t, p)) || !bars(t, p))))
         refuse_at(t, p);
     else {
@@ -706,12 +923,21 @@ u32 c_lp_pad(u32 c, u32 pad, u32 vel, u32 a3)
         (CLEAR_HELD ? clear : tap)(t, pad - PAD_LOOP);
     else if (pad < PAD_LEN + 4) {
         u32 v = ON | (pad - PAD_LEN) << 1;
-#if BARS
+#if DUBS
+        u32 dub = *blk(B_TRK + t) & DUB;
+        if ((*blk(B_TRK + t) & ~DUB) == v)  /* the lit one again */
+            v |= OPEN;
+        v |= dub;
+#elif BARS
         if (*blk(B_TRK + t) == v)           /* the lit one again */
             v |= OPEN;
 #endif
         *blk(B_TRK + t) = (u8)v;
     }
+#if DUBS
+    else if (pad == PAD_OVER && !CLEAR_HELD)
+        *blk(B_TRK + t) ^= DUB;
+#endif
 #if OVER && !TAP
     else if (pad == PAD_OVER && !CLEAR_HELD)
         over_tap(t);
@@ -736,9 +962,79 @@ u32 c_lp_note(u32 c, u32 id, u32 note, u32 vel)
     return STOCK_NOTE(c, id, note, vel);
 }
 
+#if BEATS
+NI static void switch_at_bar(void)          /* the loops that wait for this bar start now */
+{
+    for (u32 t = 0; t < 8; t++) {
+        u32 p = S->sw[t] - 1u;
+        if (p > 7)
+            continue;
+        S->sw[t] = 0;
+        if (S->t == t && S->phase == LAYER)
+            cancel();
+        chain(t, p, 0);
+        LOCATE(ENG, t, LENGTH(ENG, t, p | p << 8) - 1, 0);
+        if (S->t == t && S->p == p && S->phase == ARMED)
+            first_round(BAR);               /* a punched-in loop waits for its step */
+    }
+}
+/* pb: the pulse in the bar, 0-95. A take of no set length and an overdub of a loop that is not whole bars count beats. */
+NI static void on_pulse(u32 pb)
+{
+    u32 u = S->beat ? BEAT : BAR;
+#if PUNCH
+    S->pb = pb;
+#endif
+    if (S->phase == REC && pb % u == u - 1 && (S->left == 1 || (S->stop && (!S->beat || S->len < BEAT_MAX || (S->len & 3) == 3)))) {
+        S->last = 1;
+        louder();
+    }
+    if (pb % BEAT)
+        return;
+    if (S->phase == WAIT) {
+#if PUNCH
+        if (!pb || *blk(B_TRK + S->t) & OPEN) {     /* no set length: from the next beat */
+            S->at = pb;
+            begin();
+        }
+#else
+        if (!pb)
+            begin();
+#endif
+    } else if (S->phase == ARMED)
+        first_round(pb);
+#if PUNCH
+    else if (!S->phase || S->phase == CLOSE || (pb + BAR - S->at) % u)
+#else
+    else if (!S->phase || S->phase == CLOSE || pb % u)
+#endif
+        ;
+    else if (S->phase == LAYER) {
+        if (!--S->left)
+            next_round();
+    } else if (!still()) {                  /* the pack was full: the units before this one stay */
+        if (S->len)
+            finish();
+        else
+            cancel();
+        refuse();
+    } else {
+        S->len++;
+        S->left--;
+        if (S->last)
+            finish();
+    }
+    if (!pb)
+        switch_at_bar();                    /* last: an overdub it starts counts from the next unit */
+}
+#endif
 /* each pulse of the song (the transport driver), before its notes */
 u32 c_lp_beat(u32 drv, u32 a1, u32 a2, u32 a3)
 {
+#if BEATS
+    if (S->tag == TAG)
+        on_pulse(R8(R32(drv + 8) + 0x20));
+#else
 #if BARS
     if (S->tag == TAG && S->phase == REC && R8(R32(drv + 8) + 0x20) == 95 && (S->stop || S->left == 1)) {
         S->last = 1;
@@ -776,6 +1072,7 @@ u32 c_lp_beat(u32 drv, u32 a1, u32 a2, u32 a3)
             finish();
 #endif
     }
+#endif
     return NEXT_BEAT(drv, a1, a2, a3);
 }
 
@@ -812,7 +1109,7 @@ u32 c_lp_load(u32 a0, u32 a1, u32 a2, u32 a3)
 
 #if GUARD
 /* the stock's save (a1 = what: + 0 its kind, 2 = a project): from now on a file plays the samples */
-__attribute__((used)) static void saved(u32 a0, u32 what)
+__attribute__((__used__)) static void saved(u32 a0, u32 what)
 {
     (void)a0;
     for (u32 i = 0; i < 4 && R32(what) == 2; i++)
@@ -843,11 +1140,19 @@ u32 c_lp_wipe(u32 t, u32 a1, u32 a2, u32 a3)
 #endif
     if (t < 8)
         *blk(B_TRK + t) = 0;
+#if BEATS
+    if (t < 8)
+        S->sw[t] = 0;
+#endif
     return NEXT_WIPE(t, a1, a2, a3);
 }
 
 /* the lights, over the stock's and under every page (ctrl, out words, frame) */
-NI static u32 lamp(u32 code, u32 lvl) { return SCL(R32(COLOURS + 4 * code), R32(GET(R32(CTRL + O_DIMS), 2)) >> 10 & 1 ? lvl * DIM_LEVEL >> 8 : lvl); }
+#if HELPERS
+NI HS u32 lamp(u32 code, u32 lvl) { return SCL(R32(COLOURS + 4 * code), R32(GET(R32(CTRL + O_DIMS), 2)) >> 10 & 1 ? lvl * DIM_LEVEL >> 8 : lvl); }
+#else
+u32 lamp(u32 code, u32 lvl);
+#endif
 u32 c_lp_out(u32 c, u32 out, u32 frame, u32 a3)
 {
     u32 ret = STOCK_OUT(c, out, frame, a3), mode = R8(CONT + O_MODE);
@@ -876,6 +1181,10 @@ u32 c_lp_out(u32 c, u32 out, u32 frame, u32 a3)
     if (S->phase == LAYER && loop_slot(S->t, S->p) != (round == 1 ? S->src : S->slot) && S->round == round)     /* undo, or the pattern was cleared */
         cancel();
 #endif
+#if BEATS
+    for (u32 i = 0; i < 8 && !playing(); i++)
+        S->sw[i] = 0;
+#endif
     if ((S->phase == REC || S->phase == LAYER) && !playing())
 #else
     if (S->phase == REC && !playing())
@@ -887,9 +1196,27 @@ u32 c_lp_out(u32 c, u32 out, u32 frame, u32 a3)
                 S->del[i >> 5] &= ~(1u << (i & 31));
             break;
         }
+#if KEEP
+    if (S->back) {
+        u32 b = S->back - 1, bt = b >> 3, bp = b & 7, s = keeps(bt, bp);
+        S->back = 0;
+        if (s < 128 && !hit(bt, bp)) {
+            SNAP(bt, bp);
+            u8 *q = pattern(bt, bp);
+            q[0] = STEP_NOTE; q[1] = GATE_MAX; q[2] = 1; q[3] = 127; q[4] = 7; q[5] = (u8)s;
+            RELOAD(R32(RECS + 4 * bt));
+            if (!(stays(bt, bp) && item(R32(ENG + O_POS + 4 * bt), 0) == bp))
+                tap(bt, bp);                /* as a loop with its step: plays next */
+        }
+    }
+#endif
     if (R32(CTRL + O_VIEW) != CONT)
         return ret;
     u32 t = item(R32(CONT + O_SELTRK), 0) & 7;
+#if KEEP
+    if (looper(t))
+        fill(t);
+#endif
     volatile u32 *o = (volatile u32 *)out + PAD_LEN;
     if (mode == MODE_SMP && t != FXTRK())
         o[PAD_LOOPS - PAD_LEN] = *blk(B_TRK + t) & ON ? lamp(CLR_GREEN, 255) : lamp(CLR_RED, LOW);
@@ -897,7 +1224,12 @@ u32 c_lp_out(u32 c, u32 out, u32 frame, u32 a3)
         return ret;
     static const u8 COLOUR[8] = { 0x43, 0x2F, 0x47, 0x4B, 0x37, 0x25, 0x12, 0x3B };      /* the tracks' palette codes */
     u32 pulse = 64 + ((255 - (R32(COLOURS + 4 * CLR_PULSE) & 0xFF)) * 192 >> 8);
-    u32 next = item(R32(ENG + O_CHAINS), t), now = item(R32(ENG + O_POS + 4 * t), 0), bad = S->bad && R32(HAL_TICK) - S->bad < FLASH_MS;
+#if BEATS
+    u32 next = S->sw[t] ? S->sw[t] - 1u : item(R32(ENG + O_CHAINS), t);
+#else
+    u32 next = item(R32(ENG + O_CHAINS), t);
+#endif
+    u32 now = item(R32(ENG + O_POS + 4 * t), 0), bad = S->bad && R32(HAL_TICK) - S->bad < FLASH_MS;
 #if TAP
     u32 age = (R32(HAL_TICK) - (S->bad & ~63u)) >> 6;
     bad = S->bad && age < FLASH_MS >> 6 && (S->bad >> 3 & 7) == t;
@@ -929,7 +1261,11 @@ u32 c_lp_out(u32 c, u32 out, u32 frame, u32 a3)
 #else
             v = lamp(CLR_RED, S->phase == REC ? 255 : pulse);
 #endif
+#if KEEP
+        else if (hit(t, i) || kept(t, i))
+#else
         else if (hit(t, i))
+#endif
             v = CLEAR_HELD ? lamp(CLR_RED, 255) : lamp(COLOUR[t], next != i ? LOW : now == i ? 255 : pulse);
 #if BARS
         else
@@ -943,7 +1279,10 @@ u32 c_lp_out(u32 c, u32 out, u32 frame, u32 a3)
             v = lamp(CLR_RED, 255);
 #endif
         o[8 + i] = v;
-#if BARS
+#if DUBS
+        o[i] = i < 4 ? lamp(CLR_WHITE, i == length(t) && !(*blk(B_TRK + t) & OPEN) ? 255 : LOW)
+             : i == 4 ? (*blk(B_TRK + t) & DUB ? lamp(CLR_GREEN, 255) : lamp(CLR_RED, LOW)) : 0;
+#elif BARS
         o[i] = i < 4 ? lamp(CLR_WHITE, i == length(t) && !(*blk(B_TRK + t) & OPEN) ? 255 : LOW) : 0;
 #else
         o[i] = i < 4 ? lamp(CLR_WHITE, i == length(t) ? 255 : LOW) : 0;

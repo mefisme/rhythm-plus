@@ -106,9 +106,14 @@ def main():
             expect.append((core, bytes(image[o:o + 3 * (cnt + 2)])))
         elif a == int(L['c_hz_core0'], 16):
             expect.append((core, raw0))
+        elif a in m1:                       # the late senders: other blocks go on to a hooked sender
+            raw = P.late_raw(image, blk)
+            if raw is not None:
+                expect.append((core, raw))
         elif blk == P.BLK1:
             expect.append((core, raw1))
-    for at in (P.SEND, int(L['c_hz_core0'], 16), int(L['c_hz_core1'], 16)):
+    m1 = [int(L[k], 16) for k in ('c_m1_core0', 'c_m1_core1') if k in L]
+    for at in (P.SEND, int(L['c_hz_core0'], 16), int(L['c_hz_core1'], 16), *m1):
         mine.u.hook_add(UC_HOOK_CODE, send, None, at, at + 1)
     ref_raws = P.raw_streams(old) if P.is_packed(old) else None
     same = ref_raws == (raw0, raw1) or (ref_raws is None and 'dspzip' in read(ref)[1] and Z.raw_stream(old) == raw0
@@ -136,6 +141,10 @@ def main():
     d = rep['dsppack']
     print(f"PASS core 0 {d['core0']['raw_bytes']} B from {d['core0']['packed_bytes']}, core 1 {d['core1']['raw_bytes']} B "
           f"from {d['core1']['packed_bytes']}; {d['hole_bytes']} B of flash free in {len(d['holes'])} holes")
+    if m1:
+        k = d['late']
+        print('PASS late blocks: ' + ', '.join(f"{e['block']} {e['raw_bytes']} B from {e['packed_bytes']}" for e in k['blocks'])
+              + f", {k['code_bytes']} B of code")
 
     # Warm reloads: only the ring (and a range-coded build's ITCM work areas) may change; the rest of ITCM and SRAM stay.
     u = mine.u; ring = int(rep['dspzip']['ring'], 16)

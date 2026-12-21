@@ -112,7 +112,7 @@ class Unit:
     def over(self): self.pad(24 + (self.chain() & 7) if TAP else 20)
     def pad(self, p, again=False):
         """again: also a length that is lit, which switches the set length off"""
-        if BARS and 16 <= p < 20 and self.blk()[2] == 1 | (p - 16) << 1 and not again:
+        if BARS and 16 <= p < 20 and self.blk()[2] & ~16 == 1 | (p - 16) << 1 and not again:
             return
         pad(self.uc, p); out2(self.uc); unpad(self.uc, p)
     def clear(self, p): down(self.uc, CLEAR); out2(self.uc); self.pad(p); up(self.uc, CLEAR)
@@ -145,7 +145,7 @@ def own_speed(uc, U, t, p):
     """the note went out with no pitch change, and its step has the note of one the stock places with a tap"""
     return U.pitch & 0xFFFFFF == 0 and b8(uc, pats(uc, t) + p * PAT_SZ) == U.tapped
 def red(uc): return UN.lamp(uc, RED)
-BARS, TAP = LP.get("bars"), LP.get("tap")     # TAP: the loop that plays overdubs with its own pad or key; 2: also the one that plays next
+BARS, TAP, BEATS_, PUNCH, KEEP = LP.get("bars"), LP.get("tap"), LP.get("beats"), LP.get("punch"), LP.get("keep")     # TAP: the loop that plays overdubs with its own pad or key; 2: also the one that plays next
 NEXT = TAP == 2
 def unlit(uc, v):
     """an empty loop's light: off, or very dim red"""
@@ -280,7 +280,7 @@ def main():
     o = U.switch()
     check("Sample Mode pad 30 turns the looper on, green", U.blk()[:3] == b"LP\1" and o[29] == UN.lamp(uc, GREEN_), (U.blk(), hex(o[29])))
     L = U.lights()
-    check("the lights: 1 bar chosen, no loops", L[0] > L[1] == L[2] == L[3] > 0 and not any(L[4:8]) and all(unlit(uc, v) for v in L[8:]) and L != before, [hex(x) for x in L])
+    check("the lights: 1 bar chosen, no loops", L[0] > L[1] == L[2] == L[3] > 0 and not any(L[5 if LP.get("dubs") else 4:8]) and (not LP.get("dubs") or 0 < L[4] < red(uc)) and all(unlit(uc, v) for v in L[8:]) and L != before, [hex(x) for x in L])
     for k in (3, 2, 1, 0):
         U.pad(16 + k); L = U.lights()
         assert [x == max(L[:4]) for x in L[:4]] == [i == k for i in range(4)] and b8(uc, tail(uc) + LP["blk_off"] + 2) == 1 | k << 1, (k, L)
@@ -365,16 +365,32 @@ def main():
             U.saved(); U.pad(16); U.pad(24 + p); U.ms(9000, lambda: U.state() == 3); s = U.st()["slot"]; U.ms(60000, lambda: U.state() != 3); U.saved(); U.card.clear(); return s
         def gone(p, s): U.clear(24 + p); U.ms(60); r = U.card == [s]; U.saved(); return r and not U.full(s) and not hits(uc, 0, p)
         def shown(): U.ms(60000, lambda: U.pos()[0] == 6); out2(uc)
-        s = take(6); shown(); U.pad(0); U.pad(0); assert hits(uc, 0, 6) == [0] and b8(uc, pats(uc, 0) + 6 * PAT_SZ + 5) == 255
+        s = take(6); shown(); U.pad(0); U.pad(0); out2(uc)     # the stock places the step on release: the next frame
+        at6 = pats(uc, 0) + 6 * PAT_SZ
+        if KEEP:
+            check("a step turned on in a loop plays the loop's sample at its own speed", hits(uc, 0, 6) == [0] and (b8(uc, at6), b8(uc, at6 + 5)) == (72, s), (hits(uc, 0, 6), b8(uc, at6), b8(uc, at6 + 5), s))
+        else:
+            assert hits(uc, 0, 6) == [0] and b8(uc, at6 + 5) == 255
         check("Clear + a loop with a new first step: its sample goes", gone(6, s), (U.card, s))
         s = take(6); shown(); U.pad(0); assert not hits(uc, 0, 6)
+        if KEEP:
+            L = U.lights()
+            check("a loop with its step off keeps its pad lit", L[14] and L[14] != L[15] and L[14] != red(uc), [hex(x) for x in L[8:]])
+            uc.mem_write(at6 + 8 * 4, bytes([60, 6, 1, 100, 7, 255, 0, 0])); out2(uc)
+            check("... a step put on another place plays the loop too", (b8(uc, at6 + 32), b8(uc, at6 + 37)) == (72, s), (b8(uc, at6 + 32), b8(uc, at6 + 37)))
+            uc.mem_write(at6 + 8 * 4, bytes(8)); out2(uc)
         check("Clear + a loop with its step off: its sample goes", gone(6, s), (U.card, s))
         s, was = take(6), b8(uc, samp(uc, 0)); uc.mem_write(samp(uc, 0), bytes([s]))
         check("Clear + a loop that its track has selected: its sample goes", gone(6, s), (U.card, s)); uc.mem_write(samp(uc, 0), bytes([was]))
         s, was = take(6), b8(uc, samp(uc, 3)); uc.mem_write(samp(uc, 3), bytes([s])); U.clear(30); U.ms(60)
         check("a sample that another track has selected stays", not U.card and U.full(s)); uc.mem_write(samp(uc, 3), bytes([was]))
-        s = take(6); shown(); U.pad(0); U.saved(); s2 = take(6); U.ms(60); U.saved()
-        check("a new take in a loop with its step off: the old sample goes", s2 != s and not U.full(s) and U.full(s2), (s, s2)); gone(6, s2)
+        if KEEP:
+            s = take(6); shown(); U.pad(0); U.saved(); U.card.clear(); U.pad(30); U.ms(60)
+            check("a tap on a loop with its step off gives its step back and records nothing", hits(uc, 0, 6) == [0] and b8(uc, at6 + 5) == s and U.state() != 3 and U.st()["phase"] == 0 and U.full(s) and not U.card, (hits(uc, 0, 6), b8(uc, at6 + 5), s, U.st(), U.card))
+            gone(6, s)
+        else:
+            s = take(6); shown(); U.pad(0); U.saved(); s2 = take(6); U.ms(60); U.saved()
+            check("a new take in a loop with its step off: the old sample goes", s2 != s and not U.full(s) and U.full(s2), (s, s2)); gone(6, s2)
 
     if LP.get("over"):
         MODE, SRC, NEW, REC5, END = 0x16C0, 0x16C1, 0x16C2, 0x371D5, 0x800000
@@ -391,7 +407,7 @@ def main():
         at, n = start(5)
         check("pad 21: overdub starts with the loop, in a new slot, with the old one as its source",
               U.bar() == 0 and n != a and U.od == [(at, SRC, a), (at, NEW, n), (at, MODE, 1)] and (not BARS or U.lv[-1] == (at, 0x16C8, 0)) and [x[1:] for x in U.log if x[2] == "arm"] == [(n, "arm")]
-              and (dark == [0] or not TAP and lit() == red(uc) and 0 < dark[0] < red(uc)) and q(5, 5) == a, (U.od, U.log, a, n, hex(lit()), dark))
+              and (dark == [0] or LP.get("dubs") and 0 < dark[0] < red(uc) or not TAP and lit() == red(uc) and 0 < dark[0] < red(uc)) and q(5, 5) == a, (U.od, U.log, a, n, hex(lit()), dark))
         U.pad(26); check("another loop does not record meanwhile", phase() == 4 and U.st()["bad"] != 0, U.st())
         U.log.clear(); U.pulses(b + 1)
         notes = [x for x in U.log if x[2] == "note"]
@@ -402,6 +418,9 @@ def main():
         stop = [x for x in U.log if x[2] == "stop"]
         check("pad 21 again: the round ends, then the sample is saved", U.od[-3:] == [(at + 3 * b, MODE, END), (stop[0][0], MODE, 0), (stop[0][0], REC5, n)]
               and len(stop) == 1 and phase() == 0 and U.state() != 3 and not U.card and U.full(a) and U.full(n), (U.od, stop, U.st(), at))
+        if LP.get("odpeak"):
+            w = [i for i, (_, at_, v) in enumerate(U.dsp) if at_ == 0x371F2 + n and v == 0x7FFFFF00][-1:] + [i for i, (_, at_, v) in enumerate(U.dsp) if at_ == 0x372F9 and v & 0xFFFFFF != 0x300][-1:]
+            check("... its peak word is full scale before the stop, so the stop does not make it louder", len(w) == 2 and w[0] < w[1], w)
         U.saved(); U.log.clear(); U.pulses(2 * b); check("it goes on from the new sample", [x[3] for x in U.log if x[2] == "note"] == [n, n], U.log)
 
         ud = lambda shift=False: (down(uc, SHIFT) if shift else None, down(uc, CLEAR), down(uc, DUP), out2(uc), up(uc, DUP), up(uc, CLEAR), up(uc, SHIFT) if shift else None, U.ms(17))  # noqa: E731
@@ -453,7 +472,7 @@ def main():
                 v = U.lights()[8 + k]; i = int(v & 0xFFFF != 0); got[i] = max(got[i], v >> 16); U.ms(17)
             return got
         a = take(5); U.pad(16); steady = U.lights()[13]
-        check("a loop that plays: its track's colour, pad 21 dark", steady & 0xFFFF and U.lights()[4] == 0, hex(steady))
+        check("a loop that plays: its track's colour, pad 21 dark (or record then overdub off)", steady & 0xFFFF and (U.lights()[4] == 0 or LP.get("dubs") and 0 < U.lights()[4] < red(uc)), hex(steady))
         U.go(False); U.ms(60); U.pad(29); check("stopped: a tap on the chosen loop: overdub waits for Play", phase() == 3); c_ = colours(5)
         if NEXT: check("... it pulses red", c_[1] == 0 and c_[0] > .9 * (steady >> 16), c_)
         else: check("... it pulses in the track's colour, no red", c_[0] == 0 and c_[1] > .9 * (steady >> 16), c_)
@@ -499,14 +518,112 @@ def main():
         U.pad(18); on = U.lights()[:4]; U.pad(18, True); off = U.lights()[:4]; v = U.blk()[2]; U.pad(18)
         check("the lit length again: no set length, all four dim; once more: it is back", on[2] > on[0] and len(set(off)) == 1 and off[0] == on[0] and v == 13 and U.blk()[2] == 5, (on, off, v, U.blk()[2]))
         got = {}
+        # a tap in beat 2 of the last bar: with beats the take ends with that beat while it is at most 16 beats, else with the bar
+        size = {1: 48, 2: 144, 3: 240, 5: 480, 7: 672} if BEATS_ else {k: 96 * k for k in (1, 2, 3, 5, 7)}
         for bars in (1, 2, 3, 5, 7):
-            at, slot = rec(5); U.pulses(96 * (bars - 1) + 40); steady = U.lights()[13]; U.pad(29); L = U.lights()[13]
-            stop_ = end(); got[bars] = (stop_ - at) / 96, settings(uc, 0, 5), U.pos()[:2]
-            assert steady == red(uc) and (L & 0xFFFF != 0) == NEXT and q(5, 5) == slot and U.full(slot), (bars, hex(steady), hex(L))
-            U.log.clear(); U.pulses(96 * bars * 2); n = [x[0] - stop_ for x in U.log if x[2] == "note" and x[1] == 0]
-            assert [x for x in n if x] == [96 * bars, 192 * bars], (bars, n); wipe(5)
+            at, slot = rec(5); U.pulses(96 * (bars - 1) + 40); steady = U.lights()[13] == red(uc); U.pad(29); L = U.lights()[13]
+            stop_ = end(); got[bars] = stop_ - at, settings(uc, 0, 5), U.pos()[:1] if PUNCH else U.pos()[:2]
+            plays = [q(5, 8 * i + 5) for i in hits(uc, 0, 5)]     # punched in: the loop's step is the beat it started on
+            assert steady and (L & 0xFFFF != 0) == NEXT and plays == [slot] and U.full(slot), (bars, steady, hex(L), plays, slot)
+            U.log.clear(); U.pulses(size[bars] * 2); n = [x[0] - stop_ for x in U.log if x[2] == "note" and x[1] == 0]
+            assert [x for x in n if x] == [size[bars], 2 * size[bars]], (bars, n); wipe(5)
         want = {1: (15, 0, 3, 0), 2: (15, 0, 5, 0), 3: (11, 0, 7, 0), 5: (19, 0, 7, 0), 7: (27, 0, 7, 0)}
-        check("tap again: the take ends with its bar and plays, for 1, 2, 3, 5 and 7 bars", all(got[k] == (k, want[k], (5, 0)) for k in want), got)
+        if BEATS_:
+            want.update({1: (7, 0, 3, 0), 2: (11, 0, 5, 0), 3: (19, 0, 5, 0)})
+        check("tap again: the take ends with its beat (up to 16 beats) and plays: 2, 6 and 10 beats, then 5 and 7 bars" if BEATS_ else "tap again: the take ends with its bar and plays, for 1, 2, 3, 5 and 7 bars",
+              all(got[k] == (size[k], want[k], (5,) if PUNCH else (5, 0)) for k in want), got)
+        if BEATS_:
+            got = {}
+            for k, beats, sets in ((10, 1, (3, 0, 3, 0)), (53, 3, (11, 0, 3, 0)), (77, 4, (15, 0, 3, 0)), (100, 5, (9, 0, 5, 0)), (24 * 17 + 5, 20, (19, 0, 7, 0))):
+                at, slot = rec(5); U.pulses(k); U.pad(29); stop_ = end()
+                U.log.clear(); U.pulses(48 * beats + 2); n = [x[0] - stop_ for x in U.log if x[2] == "note" and x[1] == 0]
+                got[beats] = (stop_ - at, settings(uc, 0, 5), n[:3])
+                if beats != 20:
+                    wipe(5)
+            check("beats: a tap in beat 1, 3, 4 and 5 ends the take with that beat; in beat 18 with the bar", all(got[b] == (24 * b, st, [24 * b, 48 * b]) for b, st in ((1, (3, 0, 3, 0)), (3, (11, 0, 3, 0)), (4, (15, 0, 3, 0)), (5, (9, 0, 5, 0)), (20, (19, 0, 7, 0)))), got)
+            wipe(5)
+            # overdub on a loop of 3 beats: from its start, one round each 72 pulses
+            at, a = rec(5); U.pulses(53); U.pad(29); stop_ = end(); U.saved(); U.pulses(10)
+            U.od.clear(); U.log.clear(); U.over(); U.ms(60000, lambda: U.st()["phase"] == 4); o = U.pulse
+            first = [x for x in U.log if x[2] == "note" and x[1] == 0 and x[0] == o]; n = U.st()["slot"]
+            check("beats: overdub on a 3-beat loop starts with the loop", (o - stop_) % 72 == 0 and [x[3] for x in first] == [a] and U.od[:3] == [(o, 0x16C1, a), (o, 0x16C2, n), (o, 0x16C0, 1)], (o - stop_, first, U.od))
+            U.log.clear(); U.pulses(73)
+            check("beats: ... the next round 72 pulses later plays the new sample", U.od[-1] == (o + 72, 0x16C0, 2) and [x[:4] for x in U.log if x[2] == "note" and x[1] == 0] == [(o + 72, 0, "note", n)], (U.od, U.log))
+            U.over(); U.pulses(80); U.ms(60)
+            check("beats: ... a tap ends it with that round", U.od[-3][:3] == (o + 144, 0x16C0, 0x800000) and U.st()["phase"] == 0 and U.full(n), U.od[-3:]); U.saved()
+            # a switch from the 3-beat loop to a 1-bar loop waits for the bar
+            at, b1 = rec(6, 0); end(); U.saved(); U.pad(29); U.ms(60000, lambda: U.pos()[0] == 5); U.pulses(30)
+            U.pad(30); L = U.lights()
+            waits = U.st()["phase"] == 0 and U.chain() == 0x505 and L[14] & 0xFFFFFF and L[14] != L[13]
+            U.log.clear(); U.ms(60000, lambda: any(x[2] == "note" and x[3] == b1 for x in U.log)); sw = [x[0] for x in U.log if x[2] == "note" and x[3] == b1][0]
+            bar0 = U.pulse - U.bar()
+            check("beats: another loop waits for the next bar, and starts on it", waits and (sw - bar0) % 96 == 0 and U.chain() == 0x606, (waits, sw - bar0, hex(U.chain()), [hex(x) for x in L[12:16]]))
+            U.ms(60000, lambda: U.pos()[0] == 6); U.pad(29); U.ms(60000, lambda: U.pos()[0] == 5); U.pulses(30)
+            U.pad(30); U.pad(29); U.log.clear(); U.pulses(200)
+            check("beats: the playing loop tapped again: the switch is taken away", U.chain() == 0x505 and not [x for x in U.log if x[2] == "note" and x[3] == b1], (hex(U.chain()), U.log[:4]))
+            U.pad(30); U.go(False); U.ms(40); U.go(); U.pulses(300)
+            check("beats: Stop takes a waiting switch away", U.pos()[0] == 5, U.pos())
+            U.pad(30); U.pad(30); U.log.clear(); U.ms(60000, lambda: U.st()["phase"] == 4); o = U.pulse
+            check("beats: two taps on the waiting loop: it overdubs from the bar where it starts", (o - (U.pulse - U.bar())) % 96 == 0 and U.st()["p"] == 6 and [x[3] for x in U.log if x[2] == "note" and x[0] == o] == [b1], (U.st(), U.log[-3:], b1, q(5, 5), q(6, 5), q(6, 8 * 31 + 5)))
+            U.pulses(96); U.over(); U.pulses(100); U.ms(60); U.saved()
+            for p in (5, 6): wipe(p)
+            U.source = 1; at, slot = rec(5); U.pulses(53); U.pad(29); x = end(); U.source = 0
+            check("beats: a Resample take gets louder one pulse before it ends on a beat", x - at == 72 and U.lv[-1] == (x - 1, ON_, 1), (x - at, U.lv[-4:])); wipe(5)
+        if PUNCH:
+            def punch(p, pb, beats):
+                """an open take on loop p, tapped after pulse pb of a bar, for that many beats: (where it started in the bar, its stop, slot)"""
+                U.saved(); U.pad(16); U.pad(16, True); U.ms(60000, lambda: U.bar() == pb); U.pad(24 + p)
+                U.ms(9000, lambda: U.state() == 3); where, at, slot = U.bar(), U.pulse, U.st()["slot"]
+                U.pulses(24 * beats - 12); U.pad(24 + p); stop_ = end(); return where, at, stop_, slot
+            def notes(slot, n): U.log.clear(); U.pulses(n); return [x[0] for x in U.log if x[2] == "note" and x[3] == slot]
+            where, at, stop_, a = punch(5, 30, 4); bar0 = U.pulse - U.bar(); n = notes(a, 200)
+            check("punch-in: no set length starts on the next beat", where == 48 and (at - bar0) % 96 == 48, (where, (at - bar0) % 96))
+            check("punch-in: 4 beats from beat 3 make a 1-bar loop with its step on beat 3, on the bars",
+                  hits(uc, 0, 5) == [8] and settings(uc, 0, 5) == (15, 0, 3, 0) and stop_ - at == 96 and [(x - bar0) % 96 for x in n] == [48, 48] and n[1] - n[0] == 96, (hits(uc, 0, 5), settings(uc, 0, 5), stop_ - at, [(x - bar0) % 96 for x in n]))
+            U.od.clear(); U.log.clear(); U.over(); U.ms(60000, lambda: U.st()["phase"] == 4); o = U.pulse; m = U.st()["slot"]
+            first = [x[3] for x in U.log if x[2] == "note" and x[0] == o]
+            check("punch-in: its overdub starts when its step plays", (o - bar0) % 96 == 48 and first == [a] and U.od[:3] == [(o, 0x16C1, a), (o, 0x16C2, m), (o, 0x16C0, 1)], ((o - bar0) % 96, first, U.od[:3]))
+            U.pulses(97); check("punch-in: ... and a round is one bar from there", U.od[-1] == (o + 96, 0x16C0, 2), U.od[-2:])
+            U.over(); U.pulses(110); U.ms(60); U.saved(); check("punch-in: ... a tap ends it with that round", U.st()["phase"] == 0 and (o + 192, 0x16C0, 0x800000) in U.od, U.od[-3:])
+            wipe(5)
+            where, at, stop_, a = punch(5, 70, 8); bar0 = U.pulse - U.bar(); n = notes(a, 400)
+            check("punch-in: 8 beats from beat 4 make 2 bars with the step on beat 4", where == 72 and hits(uc, 0, 5) == [6] and settings(uc, 0, 5) == (15, 0, 5, 0) and [(x - bar0) % 192 for x in n] == [n[0] - bar0 - (n[0] - bar0) // 192 * 192] * len(n) and (n[0] - bar0) % 96 == 72 and n[1] - n[0] == 192, (where, hits(uc, 0, 5), settings(uc, 0, 5), [(x - bar0) % 96 for x in n]))
+            wipe(5)
+            where, at, stop_, a = punch(5, 10, 3); n = notes(a, 160)
+            check("punch-in: 3 beats from beat 2 are a loop of beats: its step is the first, it starts where the take ends", where == 24 and hits(uc, 0, 5) == [0] and n and n[0] == stop_ + 72 and n[1] - n[0] == 72, (where, hits(uc, 0, 5), n[:3], stop_))
+            # a punched-in loop that waits for the bar, tapped two times: it overdubs from its step
+            b6 = punch(6, 30, 4)[3]; U.saved(); U.pad(29); U.ms(60000, lambda: U.pos()[0] == 5); U.pulses(30)
+            U.pad(30); U.pad(30); U.od.clear(); U.log.clear(); U.ms(60000, lambda: U.st()["phase"] == 4); o = U.pulse; bar0 = U.pulse - U.bar()
+            check("punch-in: a punched-in loop after a loop of beats overdubs from its step, not from the bar", (o - bar0) % 96 == 48 and U.st()["p"] == 6 and [x[3] for x in U.log if x[2] == "note" and x[0] == o] == [b6], ((o - bar0) % 96, U.st(), U.log[-3:]))
+            U.pulses(96); U.over(); U.pulses(110); U.ms(60); U.saved()
+            for p in (5, 6): wipe(p)
+            U.saved(); U.pad(16); U.ms(60000, lambda: U.bar() == 30); U.pad(29); U.ms(9000, lambda: U.state() == 3)
+            check("punch-in: a set length still starts on the bar", U.bar() == 0, U.bar()); U.clear(29); U.ms(60); U.saved()
+        if LP.get("dubs"):
+            MODE, SRC, NEW, REC5, END = 0x16C0, 0x16C1, 0x16C2, 0x371D5, 0x800000
+            U.saved(); off = U.lights()[4]; U.pad(20); on = U.lights()[4]; v = U.blk()[2]; U.pad(17); kept = U.blk()[2]; U.pad(20); back = U.blk()[2]
+            check("pad 21: record then overdub on (green) and off (dim red); a length pad keeps it", v & 16 and on == UN.lamp(uc, 0x1E) and off != on and off != 0 and kept & 16 and kept & 6 == 2 and not back & 16, (hex(off), hex(on), v, kept, back))
+            U.pad(20)
+            at, a = rec(5, 0); U.od.clear(); U.pulses(97)
+            st, nts = U.st(), [x for x in U.log if x[2] == "note" and x[1] == 0]
+            check("on: a 1-bar take goes on as an overdub of its own slot from the loop's first pass, the recorder still on",
+                  st["phase"] == 4 and st["slot"] == a and U.state() == 3 and not [x for x in U.log if x[2] == "stop"] and U.od[:3] == [(at + 96, SRC, a), (at + 96, NEW, a), (at + 96, MODE, 2)]
+                  and [x[0] for x in nts] == [at + 96] and nts[0][3] == a, (st, U.state(), U.od, nts, at))
+            U.pulses(96); check("... the next round is round 3, on the bar", U.od[-1] == (at + 192, MODE, 3), U.od[-3:])
+            U.pad(29); U.pulses(100); U.ms(60); U.saved()
+            w = [i for i, (_, at_, v_) in enumerate(U.dsp) if at_ == 0x371F2 + a and v_ == 0x7FFFFF00][-1:] + [i for i, (_, at_, v_) in enumerate(U.dsp) if at_ == 0x372F9 and v_ & 0xFFFFFF != 0x300][-1:]
+            check("... a tap ends it with that round, then the take stops and is saved, full scale first",
+                  (at + 288, MODE, END) in U.od and U.st()["phase"] == 0 and U.state() != 3 and U.full(a) and len(w) == 2 and w[0] < w[1] and q(5, 5) == a, (U.od[-4:], U.st(), w))
+            U.log.clear(); U.pulses(200); check("... and the loop plays on", [x[3] for x in U.log if x[2] == "note" and x[1] == 0] == [a, a], U.log[-4:]); wipe(5)
+            at, a = rec(5); U.pulses(53); U.pad(29); U.ms(9000, lambda: U.st()["phase"] == 4); o = U.pulse
+            U.pulses(73); check("on, no set length: 3 beats go on as an overdub, a round each 3 beats", o - at == 72 and U.od[-1] == (o + 72, MODE, 3), (o - at, U.od[-3:]))
+            U.pad(29); U.pulses(80); U.ms(60); U.saved(); check("... a tap ends it", U.st()["phase"] == 0 and U.full(a) and settings(uc, 0, 5)[:3] == (11, 0, 3), (U.st(), settings(uc, 0, 5))); wipe(5)
+            U.pad(20); U.source = 1; at, a = rec(5, 0); U.pulses(95); U.ms(3); U.pad(20); U.pulses(5); U.source = 0
+            check("Resample made louder, then pad 21 on in its last pulse: the take stops as before", U.st()["phase"] == 0 and U.full(a), U.st()); U.pad(20); wipe(5)
+            U.saved(); U.pad(16); U.pad(16, True); U.ms(60000, lambda: U.bar() == 10); U.pad(29); U.ms(9000, lambda: U.state() == 3); a = U.st()["slot"]
+            U.pulses(24 * 18 + 5); U.rec = 0x7F0000; end(); bar0 = U.pulse - U.bar(); n = notes(a, 800)
+            check("punch-in: the pack gets full in beat 19: 4 bars stay, the step on beat 2, on the bars", hits(uc, 0, 5) == [1] and settings(uc, 0, 5) == (15, 0, 7, 0) and {(x - bar0) % 96 for x in n} == {24} and n[1] - n[0] == 384, (hits(uc, 0, 5), settings(uc, 0, 5), [(x - bar0) % 96 for x in n], [x - n[0] for x in n]))
+            wipe(5)
         if NEXT:
             def twice(p):
                 """two taps on loop p, which does not play: the overdub's first pulse and the notes on it; None = it still waits after 4 bars"""

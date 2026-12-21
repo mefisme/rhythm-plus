@@ -18,7 +18,7 @@ def install(img,report,base_addr):
     code,L=compile_c(base_addr+len(prefix),defs,src=ROOT/'modules/heldlocks.c',name='heldlocks',prefix='c_hl_',
                      need=tuple('c_hl_'+n for _,n in HOOKS),max_code=0x1000)
     img+=b'\xff'*(base_addr-rhbuild.BASE-len(img))+prefix+code
-    while len(img)%4:img.append(255)
+    img+=b'\xff'*(-len(img)%4)      # += also pads in a hole, where append would not move the end
     for at,name in HOOKS:
         rhbuild.patch(img,at,'|'.join(rhbuild.disasm(heads[name],at)),b_w(at,L['c_hl_'+name]))
     report['heldlocks']=dict(code=len(prefix)+len(code),tracks=8,lanes=12,

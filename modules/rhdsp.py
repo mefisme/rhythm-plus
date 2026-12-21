@@ -22,6 +22,10 @@ def block(img, core, mode=0):
         raw = dsppack.raw_streams(img)[core]
         n, load = int.from_bytes(raw[0:3], 'big'), int.from_bytes(raw[3:6], 'big')
         return a, n, load, raw[6:6 + 3 * n]
+    raw = dsppack.mode1_raw(img, core) if mode == 1 else None
+    if raw:
+        n, load = int.from_bytes(raw[0:3], 'big'), int.from_bytes(raw[3:6], 'big')
+        return a, n, load, raw[6:6 + 3 * n]
     return _block(img, core, mode)
 
 

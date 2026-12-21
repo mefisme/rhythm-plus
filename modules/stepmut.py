@@ -16,6 +16,7 @@ import json
 import os
 import re
 import struct
+import zlib
 import subprocess
 import sys
 from pathlib import Path
@@ -79,6 +80,23 @@ def near_calls(text, defs):
     return out + text[at:], names
 
 
+CAST_CALL = re.compile(r"\(\(([^;{}()]*\(\*\)\([^()]*\))\)\s*(?:(0x0[0-9a-fA-F]{7})u?|\(\s*(\w+)\s*\|\s*1u?\s*\))\)")
+
+
+def near_casts(text, defs):
+    """((type)0x0803fc59) and ((type)(NAME | 1)) as a direct bl: the source with named code, {name: address}"""
+    names = {}
+    def one(m):
+        kind, lit, key = m.groups()
+        if lit is None and key not in defs:
+            return m.group(0)
+        at = int(lit, 16) & ~1 if lit else defs[key]
+        name = f"near_{at:08x}_{zlib.crc32(kind.replace(' ', '').encode()):08x}"   # one name per type: block externs must agree
+        names[name] = at
+        return f"(({{ extern __typeof__(*({kind})0) {name}; &{name}; }}))"
+    return CAST_CALL.sub(one, text), names
+
+
 def compile_c(origin, defs, src=SRC, name="stepmut", prefix="c_sm_", need=LABELS, max_code=0x4000, instruction_map=None, low=None,
               code_at=None):
     """code_at: {name: address} of the Thumb code that src declares extern; low: an address under origin for the code in section .low; the result then starts there, 0xFF up to origin"""
@@ -88,6 +106,10 @@ def compile_c(origin, defs, src=SRC, name="stepmut", prefix="c_sm_", need=LABELS
     if os.environ.get("RH_NEAR") == "1":
         text, names = near_calls(src.read_text(), defs)
         src, code_at = work / f"near_{src.name}", dict(code_at or {}, **names)
+        src.write_text(text)
+    if os.environ.get("RH_NEAR2") == "1":
+        text, names = near_casts(src.read_text(), defs)
+        src, code_at = work / f"near2_{src.name}", dict(code_at or {}, **names)
         src.write_text(text)
     trim=os.environ.get('RH_TRIM_UNUSED')=='1'
     roots=sorted(set(re.findall(r'\b('+re.escape(prefix)+r'\w+)\([^;{}]*\)\s*\{',src.read_text()))|set(need)) if trim else []
@@ -145,6 +167,8 @@ def install(img, report, base_addr):
     if os.environ.get("RH_STEPMUT_OFFLOAD") == "1": defs['OFFLOAD']=1
     undo = os.environ.get("RH_UNDO") == "1"
     if undo: defs['UNDO']=1
+    key = os.environ.get("RH_MUTKEY") == "1"
+    if key: defs['KEY']=1
     quant = os.environ.get("RH_QUANTIZE") == "1"
     if quant:
         qslots = [int.from_bytes(img[PS_VT + 4 * k - rhbuild.BASE:PS_VT + 4 * k - rhbuild.BASE + 4], "little") for k in (0, 7)]
@@ -152,7 +176,7 @@ def install(img, report, base_addr):
         defs.update(QUANTIZE=1, PREV_QPAD=qslots[0] & ~1, PREV_QLED=qslots[1] & ~1, Q_RAM=Q_RAM, Q_IDLE=Q_IDLE)
         if os.environ.get("RH_QUANTIZE_FLASH") == "1":
             defs.update(Q_FLASH=1, Q_IDLE=Q_GREEN)
-    code, labels = compile_c(base_addr, defs, need=LABELS + (("c_sm_qpad", "c_sm_qled") if quant else ()) + (("c_sm_undosnap",) if undo else ()))
+    code, labels = compile_c(base_addr, defs, need=LABELS + (("c_sm_qpad", "c_sm_qled") if quant else ()) + (("c_sm_undosnap",) if undo else ()) + (("c_sm_key",) if key else ()))
     img += bytes([0xFF]) * (base_addr - rhbuild.BASE - len(img)) + code
     while len(img) % 4:
         img += bytes([0xFF])

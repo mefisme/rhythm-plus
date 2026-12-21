@@ -114,6 +114,28 @@ def level(peak, floor):
     return dict(off=off, gain=round(mul / 0x100000, 2), peak=P * mul / (1 << 43), played=res[("y", FEED)] == got[:512], clean=not any(got[size:]), ready=res[("y", O.LENGTHS + 4 * B)], st=res[("y", O.ST)][9:14])
 
 
+def peak_late(late):
+    """a sample with peak word 1/8 of full scale, stopped; the word is set to full scale this many blocks later: the gain the level step gives"""
+    rpasm.use()
+    size, P = 12000, 0x100000
+    wave = noise(size, 21, P)
+    put = lambda v, at: [f"move #>${v & 0xFFFFFF:x},x0", f"move x0,y:>${at:x}"]  # noqa: E731
+    blocks = lambda k, tag: [f"move #>${k:x},x0", f"move x0,y:>${COUNT + 1:x}", ("label", tag), ("jsr", 0xCE2),  # noqa: E731
+                             f"move y:>${COUNT + 1:x},a", "sub #>$1,a", f"move a,y:>${COUNT + 1:x}", ("jcc", "ne", tag)]
+    its = ["move #>$0,x1", ("jsr", 0x851), *(blocks(late, "late") if late else []), *put(0x7FFFFF, 0x371F2 + B), *blocks(60, "post"), "rts"]
+    main, _ = core0.asm_at(its, 0x7800)
+    free = [0x51000 + 0x1000 * i for i in range(3)]
+    mem = [("x", 1, [32]), ("x", 2, [16]), ("y", O.PAGES + O.PAGES_N * B, [0x051052, 0x053000]), ("y", 0x366C8 + B, [3]),
+           ("y", O.LENGTHS + 4 * B, [0, size, size, size]), ("y", O.REC_SLOT, [B, 0, size]), ("y", 0x371F2 + B, [P]),
+           ("y", 0x372F2, [0, 0, 0x80, 0, 0, 0]), ("y", 0x372F9, [0]), ("p", 0x7800, main)]
+    for i, f in enumerate(free):
+        mem.append(("y", f, (wave + [0] * 8192)[4096 * i:4096 * i + 4096]))
+    res, _ = rhdspemu.run(1, call=0x7800, mem=mem, maxins=20_000_000, dumps=[("y", f, 4096) for f in free])
+    got = [w for f in free for w in res[("y", f)]]
+    r = [s24(got[i]) / s24(wave[i]) for i in range(0, size, 97) if abs(s24(wave[i])) > 0x10000]
+    return min(r), max(r)
+
+
 def in_image(build):
     """core 0's program as the build sends it, with the segments our loader adds: {address: word}"""
     import dsppack
@@ -159,6 +181,10 @@ def main():
         ok = r["off"] < 2e-6 and r["peak"] < 1 and r["played"] and r["clean"] and r["ready"] == [0, 12000, 12000, 12000] and not r["st"][0]
         print("PASS" if ok else "FAIL", name, f"(x {r['gain']})" if ok else r)
         fails += [] if ok else [name]
+    on_time, late = peak_late(0), peak_late(1)
+    ok = 0.95 < on_time[0] <= on_time[1] < 1.01 and late[0] > 7
+    print("PASS" if ok else "FAIL", "the stop's level step reads the peak word in its first block: an overdub's word must be full scale before the stop", "" if ok else (on_time, late))
+    fails += [] if ok else ["peak"]
     print("core 0 words:", words)
     print("overdub_dsp: ALL PASS" if not fails else f"FAILED {fails}")
     return bool(fails)

@@ -5,7 +5,7 @@ import re
 from html import escape
 from pathlib import Path
 
-FIRMWARE = "A355"
+FIRMWARE = "A367"
 OUT = Path(__file__).resolve().parents[1] / "manual" / "rhythm_plus_manual.html"
 
 GRAD = ["ffc866", "ffd966", "fff766", "e5ff66", "c7ff66", "a6ff66", "87ff66", "66ff66"]   # the probability page's colours
@@ -54,7 +54,7 @@ def buttons_at():
 
 BUTTONS = buttons_at()
 LED_OF = {"Up": 52, "Down": 51, "Duplicate": 56, "Shift": 59, "Clear": 55, "Play": 49, "Projects": 58, "Mixer": 46, "Patterns": 45,
-          "Sample": 40, "Sample Rec": 50, "Pattern Settings": 44}
+          "Sample": 40, "Note": 41, "Sample Rec": 50, "Pattern Settings": 44}
 HELD = "#ffcc33"
 NL = chr(10)
 LABEL_EM = 13.5                                                  # a label letter's width, in the panel's pixels
@@ -353,10 +353,23 @@ def looper():
     white, track = "ffffff", "ff4e13"
     cells = {i: lit(white, FULL if i == 17 else DIM) for i in range(16, 20)}
     cells.update({i: lit(RED, VDIM) for i in range(27, 32)})
-    cells.update({24: lit(track), 25: lit(track, DIM), 26: lit(RED)})
+    cells.update({24: lit(track), 25: lit(track, DIM), 26: lit(RED), 20: lit(RED, 0.16)})
     marks = {16: "1", 17: "2", 18: "4", 19: "8", **{24 + i: str(i + 1) for i in range(8)}}
     return grid(cells, marks=marks, rows={0: "Steps"},
-                callouts=[(17, "Loop length:\n2 bars", "L"), (24, "Loop 1 plays", "L"), (26, "Loop 3 records", "R")])
+                callouts=[(17, "Loop length:\n2 bars", "L"), (24, "Loop 1 plays", "L"), (20, "Overdub after\nrecording: off", "R"), (26, "Loop 3 records", "R")])
+
+
+def scales():
+    """the scale page: root D, Natural Minor"""
+    white, blue, pink = "ffffff", "1a47ff", "c50093"
+    keys = (None, 1, 3, None, 6, 8, 10, None, 0, 2, 4, 5, 7, 9, 11, None)
+    minor = {0, 2, 3, 5, 7, 8, 10}
+    cells = {p: lit(white) if k == 2 else lit(blue, 0.63 if (k - 2) % 12 in minor else 0.16) for p, k in enumerate(keys) if k is not None}
+    cells.update({16 + i: lit(white) if i == 0 else lit(pink, 0.35) for i in range(16)})
+    names = ("C#", "D#", "F#", "G#", "A#", "C", "D", "E", "F", "G", "A", "B")
+    marks = dict(zip((1, 2, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14), names))
+    marks.update({16 + i: str(17 + i) for i in range(16)})
+    return grid(cells, marks=marks, buttons=[("Note", lit(pink))], callouts=[(9, "Root: D", "L"), (16, "Scale: Natural Minor", "L")])
 
 
 def midi_chain():
@@ -492,6 +505,8 @@ the FX track, the scrub, copying, MIDI Merge, quantize, undo and the looper.</p>
 <li><span>23 · Quantize</span><span>@23@</span></li>
 <li><span>24 · Undo</span><span>@24@</span></li>
 <li><span>25 · The looper</span><span>@25@</span></li>
+<li><span>26 · Note scales</span><span>@26@</span></li>
+<li><span>27 · Dotted Beat Repeat and Gater</span><span>@27@</span></li>
 <li><span>Help: problems and fixes</span><span>@H@</span></li>
 </ul>
 <div class="note">Rhythm Plus saves some project settings in a small RP_ file next to the project, in the pack's Sessions folder:
@@ -503,11 +518,11 @@ to save with the default settings. Internal pack projects keep their RP_ files o
 <p>Rhythm Plus is firmware for the Novation Circuit Rhythm. It starts from the official firmware 2.0.1 and keeps how the unit works; the
 new features sit on top. This manual shows only what Rhythm Plus adds. For everything else, read Novation's Circuit Rhythm User Guide.</p>
 <h3>1. Back up the SD card</h3>
-<p>Open the Rhythm Plus app (rhythm_plus_app.html) in Chrome or Edge. Its Backup page copies the packs and the RP_AUTO and RP_INTERNAL folders
+<p>Open the Rhythm Plus app, <a href="https://mefisme.github.io/rhythm-plus/">mefisme.github.io/rhythm-plus</a>, in Chrome or Edge. Its Backup page copies the packs and the RP_AUTO and RP_INTERNAL folders
 to the computer and checks the copy. Press Choose SD card and choose the card's top folder, so that the app sees all three, or press
 Connect over USB to back up from the unit. Restore puts a backup back on the card; it needs the card in the computer.</p>
 <h3>2. Install or update</h3>
-<ol class="steps"><li>In the app, open the Firmware page and choose a build: Stable is tested on the unit, In development is the newest.</li>
+<ol class="steps"><li>In the app, open the Firmware page and choose the Stable build. It is tested on the unit. An In development build, when the app has one, is the newest.</li>
 <li>Download Circuit Rhythm 2.0.1 (5706) from Novation and drop it on the page. The page adds the chosen build to it.</li>
 <li>Connect the unit over USB and turn it on. Close Novation Components. Press Connect.</li>
 <li>Press Install. When the unit asks, press {PL} on it. Do not disconnect it until the end.</li></ol>
@@ -527,6 +542,7 @@ Connect over USB to back up from the unit. Restore puts a backup back on the car
 <div class="eyebrow">Glossary</div><h2>Words in this manual</h2>
 {table(["Word", "Meaning"], [
         ["Assignments", "On the Granular, Filter, Pitch and Extras pages: where a control gets an automation lane (chapter 11)."],
+        ["Dotted", "A note length one and a half times as long: 1/8D is 1/8 + 1/16. A Beat Repeat or Gater length (chapter 27)."],
         ["Duplicate a track", f"{DU} + track buttons: one track becomes a full copy of another (chapter 17)."],
         ["Extras", "The page with Ring Mod and Scan (chapter 15)."],
         ["Filter (MIDI)", "A Thru jack mode: MIDI In, without the channels that the unit listens on (chapter 22)."],
@@ -546,6 +562,7 @@ Connect over USB to back up from the unit. Restore puts a backup back on the car
         ["RP_AUTO", "The SD card folder that keeps Rhythm Plus files of deleted projects and packs (chapter 21)."],
         ["RP_INTERNAL", "The SD card folder that holds the RP_ files of the internal pack's projects (see the cover)."],
         ["Scan", "Moves the start of each note through the sample (chapter 15)."],
+        ["Scale", "The root note and the notes that the Note View pads play, for the whole project (chapter 26)."],
         ["Scrub", f"Hold {SH} + {PL} for 1/3 s, then turn K1: moves the playhead step by step (chapter 20)."],
         ["Seed", "The start number of a track's random choices in a mutate. The same seed and settings give the same list (chapter 3)."],
         ["Settings", "Pads 17-24 of a page: its on/off and mode choices. Hold the page pad to open them (chapter 11)."],
@@ -841,7 +858,7 @@ A little (1 of 4). At least one step changes. Steps with no note do not change.<
     pages.append(page(f"""
 <div class="eyebrow">Chapter 8, continued</div><h2>What each target does</h2>
 {table(["Target", "A changed step"], [
-        ["Note", "Its note moves by 1 to the Range, in the Direction. Any: anywhere on the note keyboard (7 octaves), in the Direction."],
+        ["Note", "Its note moves by 1 to the Range, in the Direction. Any: anywhere on the note keyboard (7 octaves), in the Direction. With a scale (chapter 26), only to notes of the scale."],
         ["Sample flip", "Plays another sample. Any: one of the 64. Growing: one sample up or down from the step's flip, so the flips spread out over many mutates. Within 8 or 4: near the track's sample in the Sample View. Pink only: only steps that have a flip change. All steps: blue steps can get a flip too."],
         ["Step movement", "All + Anywhere: the standard Mutate shuffle. Every step from the start to the end gets a new place, empty steps too. Other settings: a changed step changes places with a step up to the Range away. Automation goes with its step."],
         ["Velocity", "Its velocity moves by 1 to the Range, in the Direction. Any: anywhere from 1 to 127, in the Direction."],
@@ -1261,6 +1278,7 @@ FX track.</p>"""))
         ["A Grid FX pad", "Back to the sends (lit amber).", "That pad's settings on the knobs, with its effect type (lit in its colour)."]])}
 <p>The settings are the Grid FX View's, with the same values. Let go of all the pads and the knobs are the sends. The Track
 Parameter Editor does not open on the FX track.</p>
+<p>In the settings of a Beat Repeat pad, knob 3 also has dotted lengths. So does the Gater (chapter 27).</p>
 <h3>Gates</h3>
 <p>A step's pads play for the step's gate. The next step does not cut them off: a long gate plays on under the next steps. If a
 step inside the gate (a step that the gate lights) has the same pad, the pad plays on; on the first step after the gate, it
@@ -1506,13 +1524,13 @@ the project saves the rest. You can have more than one looper track. It records 
 <li>Select a track. Press {key('Sample')} two times: Sample Mode opens. Tap pad 30: it turns green.</li>
 <li>Go back to the track's Sample View.</li>
 <li>Tap pad 17, 18, 19 or 20 to choose 1, 2, 4 or 8 bars. Tap the bright one again for no set length (8 bars at most).</li>
-<li>Tap an empty loop pad (25-32, very dim red). It pulses red. The recording starts on the next bar and the pad turns bright red.</li>
-<li>The recording stops after the bars you chose. To stop it sooner, tap the loop again: it ends with the bar that plays. The loop plays at once and repeats.</li></ol>
+<li>Tap an empty loop pad (25-32, very dim red). It pulses red. The recording starts on the next bar, or with no set length on the next beat. The pad turns bright red.</li>
+<li>The recording stops after the bars you chose. To end it sooner, tap the loop again: it ends with this bar, or with no set length with this beat (up to 4 bars). The loop plays at once.</li></ol>
 {figure(looper(), "A looper track: 2 bars chosen. The bottom row is loops 1-8: loop 1 plays, loop 2 is ready, loop 3 records.")}
 {table(["Do this", "Result"], [
         ["Tap an empty loop", "It records from the next bar. If the unit is stopped, it waits, and starts when you press Play."],
         ["Tap the loop that plays", "Overdub: see the next page."],
-        ["Tap another full loop", "It plays when the pattern that plays now ends. Tap again: it also overdubs from its start."],
+        ["Tap another full loop", "It plays when the pattern that plays now ends, or at the next bar if that pattern is not whole bars. Tap again: it also overdubs from its start."],
         ["Tap the loop that records", "It ends with this bar, and the loop plays. Tap again before the end: it goes on."],
         ["Tap the loop that waits", "It does not record."],
         [f"{CL} + a loop", "One tap: the loop and its sample are deleted, also while it records. A sample stays if another track or pattern in the project uses it, or if the looper did not record it."]])}
@@ -1535,6 +1553,9 @@ the project saves the rest. You can have more than one looper track. It records 
 <li>Tap the pad again. It pulses in the track's color until the round ends. The new loop plays on, and the pack gets its sample.</li></ol>
 <p>The loop's MIDI key does the same. So one pad or one key does all: tap to record, tap to end the recording, tap to overdub, tap to end
 the overdub.</p>
+<h3>Overdub straight after a recording</h3>
+<p>Tap pad 21: it turns green. When a recording ends, the loop plays and the overdub starts at once: keep playing. Tap the loop to end the
+overdub with its round. The recording and its layers are one sample, so undo cannot take back the layers alone.</p>
 <p>To overdub on a loop that does not play, tap it two times. It overdubs from the moment when it starts. If the unit is stopped, that is when you press
 Play. If the pad flashes red three times, the overdub is not
 possible: another loop records, there is no empty sample slot, or not enough sample time.</p>
@@ -1550,14 +1571,14 @@ the last loop before the overdub for this, and each loop that a saved project pl
         ["Tap another loop", "The overdub ends with the round, and the other loop plays. It can overdub when the card has saved this one."],
         ["Press Stop in the first round", "The layer is not kept. The loop stays as it was."],
         ["Press Stop later", "The overdub ends. The layers of the finished rounds stay, and also what the last round got."]])}
-<div class="note">Each overdub needs one empty sample slot. After a recording, the overdub waits until the card has saved the sample.
+<div class="note">Each overdub needs one empty sample slot. After a recording, an overdub that you tap waits until the card has saved the sample.
 The pad pulses for that time. Overdub uses the sample at its own speed and from its start: Pitch, Reverse, Granular and time stretch change what you hear,
 not what the new loop gets.</div>"""))
 
     pages.append(page(f"""
 <div class="eyebrow">Chapter 25, continued</div><h2>More about the looper</h2>
 <h3>What it records</h3>
-<p>The input level and Resample are the Sample Rec settings. Threshold and Fixed Recording are not used for a loop.</p>
+<p>The input level and Resample come from Sample Rec. Threshold and Fixed Recording are not used.</p>
 {table(["Resample", "A new loop gets", "An overdub gets"], [
         ["Off", "The inputs.", "The inputs."],
         ["On", "All that you hear: the tracks with their effects, and the inputs if Monitor is on. The loop is made louder, so it plays as loud as you heard it. A full mix gets as loud as a sample can be.",
@@ -1571,9 +1592,10 @@ Send a note one time for each tap: a key that repeats turns the overdub on and o
 {table(["Loop", "1", "2", "3", "4", "5", "6", "7", "8"], [
         ["Key", "C", "D", "E", "F", "G", "A", "B", "C"], ["Note number", "60", "62", "64", "65", "67", "69", "71", "72"]])}
 <h3>Edit a loop</h3>
-<p>Pads 1-16 are the steps of the pattern, as on each track. The loop is on step 1. You can add steps, flip samples or mutate the pattern.
-The speed of the pattern changes with the length, so each loop starts on a bar:</p>
+<p>Pads 1-16 are the pattern's steps. The loop is on step 1, or on the beat where its recording started. A step that you turn on plays the loop, with its own velocity, gate and probability. With no steps, its pad stays lit: a tap puts the step back.
+The speed of the pattern changes with the length, so each loop starts on its beat:</p>
 {table(["Loop length", "The pattern"], [
+        ["1 to 15 beats, not whole bars", "For each beat: 4 steps of 1/16 up to 3 beats, then 2 steps of 1/8"],
         ["1 bar", "16 steps of 1/16"], ["2 bars", "16 steps of 1/8"], ["3 to 8 bars", "4 steps of 1/4 for each bar"]])}
 <p>If a pad 25-32 has the track's color before your first recording, that pattern has steps. Clear it first, or use an empty one.</p>
 <div class="tip"><b>Tip:</b> a loop has the tempo of the moment when you recorded it. If you change the tempo later, turn on time stretch with the
@@ -1583,6 +1605,46 @@ The longest sample is 32 seconds: 8 bars at 60 BPM. At a slower tempo the loop k
 After you delete a loop, save the project: the saved one still looks for the sample. If you saved a copy of
 the project, its loops use the same samples: a deleted loop is silent there too. The FX track
 cannot be a looper. Clear + the track's button turns the looper off: its loops still play.</div>"""))
+
+    pages.append(page(f"""
+<div class="eyebrow">Chapter 26</div><h2>Note scales</h2>
+<p class="use">Use it to play only the notes of a scale in the Note View.</p>
+<p>The root note and the scale are for the whole project, and the project saves them. The default is Chromatic: the piano layout of the unit.</p>
+<ol class="steps">
+<li>Select a track and open the expanded Note View: {SH} + {key('Note')}.</li>
+<li>Press {SH} + {key('Note')} again. The pads show the scale page, and {key('Note')} lights pink.</li>
+<li>Tap a key on pads 1-16 to choose the root note. These pads are one piano octave.</li>
+<li>Tap one of pads 17-32 to choose the scale.</li>
+<li>Press {SH} + {key('Note')} again, or leave the view, to close the page. The pads play the scale.</li></ol>
+{figure(scales(), "The scale page: root D and Natural Minor are white. Blue keys are in the scale, dim blue keys are not.")}
+{table(["Pad", "Scale", "Pad", "Scale"], [
+        ["17", "Natural Minor", "25", "Blues"], ["18", "Major", "26", "Minor Pentatonic"], ["19", "Dorian", "27", "Hungarian Minor"],
+        ["20", "Phrygian", "28", "Ukrainian Dorian"], ["21", "Mixolydian", "29", "Marva"], ["22", "Melodic Minor", "30", "Todi"],
+        ["23", "Harmonic Minor", "31", "Whole Tone"], ["24", "Bebop Dorian", "32", "Chromatic"]])}
+<h3>The Note View with a scale</h3>
+<p>Each row is one octave: the notes of the scale from the root, then the root of the next octave. A scale with fewer than 7 notes leaves the
+last pads of each row dark. The root notes are brighter, as the C notes are in the piano layout. {UP} and {DN} move one octave. With root C, the bottom-left pad plays the sample at its own pitch.</p>
+<div class="note">Chromatic keeps the piano layout with C at the bottom left, whatever the root. A new scale changes only the pads: the notes
+in the steps stay as they are. Tracks in Slice mode keep their slices. MIDI notes are not changed. Step Mutate moves notes only to notes of the scale (chapter 8).</div>"""))
+
+    pages.append(page(f"""
+<div class="eyebrow">Chapter 27</div><h2>Dotted Beat Repeat and Gater</h2>
+<p class="use">Use it to repeat or gate at a dotted length, such as 1/8D or 1/16D.</p>
+<p>A Beat Repeat or Gater pad has a length and a kind: straight, triplet or dotted. A dotted length is one and a half times the
+straight one: 1/8D is 1/8 + 1/16. Each Grid FX pad keeps its own setting, and the project saves it.</p>
+<ol class="steps">
+<li>Open the Grid FX View and hold a Beat Repeat or Gater pad. The knobs show the pad's settings.</li>
+<li>While you hold the pad, turn knob 1 to choose the length.</li>
+<li>Turn knob 3 to the right until its light is bright: dotted.</li>
+<li>Play the pad.</li></ol>
+<p>On the FX track, hold the pad and press {UP}: the same settings show on the knobs (chapter 19).</p>
+<h3>Knob 3</h3>
+{table(["Knob 3", "Its light", "Beat Repeat", "Gater"], [
+        ["Straight", "Dim", "1/8, 1/16, 1/32, 1/64", "1 bar, 1/2, 1/4, 1/8, 1/16, 1/32"],
+        ["Triplet", "Half bright", "1/8T, 1/16T, 1/32T, 1/64T", "1 barT, 1/2T, 1/4T, 1/8T, 1/16T, 1/32T"],
+        ["Dotted", "Bright", "1/8D, 1/16D, 1/32D, 1/64 (no dotted 1/64)", "1 barD, 1/2D, 1/4D, 1/8D, 1/16D, 1/32D"]])}
+<p>The lengths are in the order of knob 1, from left to right. A dotted Gater starts again in time every 6 bars, so it stays on the beat.</p>
+<div class="note">A project with dotted pads, loaded with firmware that has no dotted lengths, plays those pads at other lengths.</div>"""))
 
     pages.append(page(f"""
 <div class="eyebrow">Help</div><h2>Problems and fixes</h2>

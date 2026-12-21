@@ -217,6 +217,12 @@ __attribute__((naked, noinline)) void c_sm_fxwrite(u32 t, u32 pat, const u8 *cod
 __attribute__((naked, noinline)) void c_sm_fxsample(u32 t, u32 pat, u32 st, u32 cfg)
 { __asm volatile("bx lr\n nop"); }
 
+#ifdef KEY
+/* Patched to c_sc_key: note x moved into the project scale, on x's side of the old note v. Returns x with no scale. */
+__attribute__((naked, noinline)) u32 c_sm_key(u32 x, u32 v)
+{ __asm volatile("bx lr\n nop"); }
+#endif
+
 #ifdef UNDO
 /* Patched to c_un_snap: a copy of the pattern for undo. */
 __attribute__((naked, noinline)) void c_sm_undosnap(u32 t, u32 pat)
@@ -298,7 +304,11 @@ static void mutate(u32 t, u32 obj)
             u8 *st = pat + 8 * idx[sel[j]];
             switch (tg) {
             case T_NOTE:
+#ifdef KEY
+                st[0] = (u8)c_sm_key(pick(st[0] ? st[0] : 0x30, NOTE_R[c1], c2, NOTE_LO, NOTE_HI), st[0] ? st[0] : 0x30);
+#else
                 st[0] = (u8)pick(st[0] ? st[0] : 0x30, NOTE_R[c1], c2, NOTE_LO, NOTE_HI);
+#endif
                 break;
             case T_SAMPLE: {
                 if (fx) {

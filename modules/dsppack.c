@@ -9,6 +9,13 @@ struct dir { u32 magic, tab, doff, bits0, size0, bits1, size1; };
 
 static void wait_(void) { ((void (*)(void))(WAIT | 1))(); }
 
+#if MODE1
+#define send c_hz_send  /* dsppack_m1.c sends the mode 1 programs with it */
+#define SENDER
+#else
+#define SENDER static
+#endif
+
 #ifndef RC
 #define RC 0
 #endif
@@ -28,7 +35,7 @@ static u32 decode(bits_t *b, const u16 *count) {
     for (;;) {}                                    /* a broken stream: never send it as program words */
 }
 
-static void send(u32 bits, u32 size, u32 core) {
+SENDER void send(u32 bits, u32 size, u32 core) {
     const u8 *tab = (const u8 *)D->tab;
     const u16 *llcount = (const u16 *)tab, *llsym = llcount + 16;
     const u16 *dcount = (const u16 *)(tab + D->doff);
@@ -125,7 +132,7 @@ static u32 dlen(rc_t *r, u32 o) {
     return 18 + tree(r, o + 18, 8, 0);
 }
 
-static void send(u32 stream, u32 size, u32 core) {
+SENDER void send(u32 stream, u32 size, u32 core) {
     const u8 *s = (const u8 *)stream;
     rc_t r = { s + 4, (u32)s[0] << 24 | (u32)s[1] << 16 | (u32)s[2] << 8 | s[3], 0xFFFFFFFFu };
     u8 *ring = (u8 *)RING;

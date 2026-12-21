@@ -18,6 +18,8 @@ NLL, ND = 256 + LMAX - MINL + 1, WIN        # literal/length and offset alphabet
 MAXBITS = 15
 MAGIC = b'HZD1'                             # the directory at BLK1
 MAGIC_RC = b'RCD1'                          # the same directory for range-coded streams (no tables)
+MAGIC_M1 = b'RCM1'                          # the directory of the late-packed blocks, at core 0's mode 1 block
+LATE = 3                                    # its entries (block, bits, bytes): core 0 mode 1, core 1 mode 1, pitchmod's block A
 PROBS, WINDOW = 0x1500, 0x2400              # ITCM: 1,738 halfword probabilities, the last 4 KB sent; the guard at 0x3AE0 above
 RC_PAD = b'\xff' * 4                        # the decoder reads up to 4 bytes past a stream
 ROOT = Path(__file__).resolve().parents[1]
@@ -163,6 +165,29 @@ def is_packed(img):
     return bytes(img[BLK1 - BASE:BLK1 - BASE + 4]) in (MAGIC, MAGIC_RC)
 
 
+def mode1_blocks(img):
+    """the stock upload table's mode 1 blocks of core 0 and core 1"""
+    return [struct.unpack_from('<I', img, TABLE - BASE + 4 * k)[0] for k in (1, 3)]
+
+
+def late_raw(img, block):
+    """a late-packed block as sent, or None when that block is not packed"""
+    d = mode1_blocks(img)[0] - BASE
+    if bytes(img[d:d + 4]) != MAGIC_M1:
+        return None
+    import dsprc
+    for k in range(LATE):
+        blk, at, n = struct.unpack_from('<3I', img, d + 4 + 12 * k)
+        if blk == block:
+            return dsprc.unpack_stream2(bytes(img[at - BASE:at - BASE + n]), n)
+    return None
+
+
+def mode1_raw(img, core):
+    """core's mode 1 block as sent, or None when it is not packed"""
+    return late_raw(img, mode1_blocks(img)[core])
+
+
 def raw_streams(img):
     """(core 0's mode 0 stream, core 1's mode 0 block) as sent, from a packed image"""
     magic, tab, doff, b0, n0, b1, n1 = struct.unpack_from('<4s6I', img, BLK1 - BASE)
@@ -197,6 +222,8 @@ def install(img, report):
         raw1=filter_cutoff.initialize_offsets(raw1,int(scan['amount'],16),scan['data_words'])
     lo, hi = BLK1, dspzip.BLK0 + 3 * (core0.N0 + 2)                # both stock blocks, one after the other
     rc = os.environ.get('RH_DSP_RC') == '1'
+    m1 = os.environ.get('RH_DSP_M1') == '1'
+    assert rc or not m1, 'the late blocks are range-coded'
     if rc:
         import dsprc
         tab, doff = b'', 0
@@ -213,9 +240,11 @@ def install(img, report):
                 SEND=SEND, BLK1=BLK1, C_RST=int(report['rhstate']['labels']['c_rst'], 16))
     if rc:
         defs.update(RC=1, PROBS=PROBS, WINDOW=WINDOW)
+    if m1:
+        defs.update(MODE1=1)
     origin = BLK1 + DIR_LEN
     code, labels = stepmut.compile_c(origin, defs, src=ROOT / 'modules/dsppack.c', name='dsppack', prefix='c_hz_',
-                                     need=('c_hz_core0', 'c_hz_core1'), max_code=0x800 if rc else 0x400)
+                                     need=('c_hz_core0', 'c_hz_core1') + ('c_hz_send',) * m1, max_code=0x800 if rc else 0x400)
     at_tab = (origin + len(code) + 3) & ~3
     at0 = at_tab + len(tab); at1 = at0 + len(s0); end = at1 + len(s1)
     assert end <= hi, 'the packed programs do not fit'
@@ -245,6 +274,64 @@ def install(img, report):
                              holes=[[hex(a), hex(b), b - a] for a, b in holes], hole_bytes=sum(b - a for a, b in holes),
                              **({'rc': dict(probs=hex(PROBS), window=hex(WINDOW))} if rc else {}))
     return labels
+
+
+def _block_at(img, a):
+    return bytes(img[a - BASE:a - BASE + 3 * (int.from_bytes(img[a - BASE + 1:a - BASE + 3], 'big') + 2)])
+
+
+def install_late(img, report):
+    """Last in a build: core 0's and core 1's mode 1 programs and pitchmod's block A, range-coded. Core 0's mode 1 block
+    holds the directory, the two mode 1 streams and the senders; block A's stream stays where block A was."""
+    import dsprc, rhbuild, stepmut
+    from thumb import bl
+    d, pm = report['dsppack'], report['pitchmod']
+    assert 'rc' in d and 'c_hz_send' in d['labels'], 'needs the range-coded packer built with MODE1'
+    assert 'blocks' not in pm, 'one pitchmod block A'
+    L = {k: int(v, 16) for k, v in d['labels'].items()}
+    m1at, blka = mode1_blocks(img), int(pm['blk_a'], 16)
+    raws = [_block_at(img, a) for a in m1at + [blka]]
+    s2, s3, sa = (dsprc.pack(r) + RC_PAD for r in raws)
+    dir_len = 4 + 12 * LATE
+    at2 = m1at[0] + dir_len; at3 = at2 + len(s2); m1code = (at3 + len(s3) + 3) & ~3
+    room = m1at[0] + len(raws[0])
+    defs = dict(SEND=SEND, SENDER=L['c_hz_send'], CORE1=L['c_hz_core1'], C_RST=int(report['rhstate']['labels']['c_rst'], 16),
+                DIR=m1at[0], NENT=LATE)
+    code, labels = stepmut.compile_c(m1code, defs, src=ROOT / 'modules/dsppack_m1.c', name='dsppack_m1', prefix='c_m1_',
+                                     need=('c_m1_core0', 'c_m1_core1'), max_code=room - m1code)
+    m1end = (m1code + len(code) + 3) & ~3
+    ents = [(m1at[0], at2, len(raws[0])), (m1at[1], at3, len(raws[1])), (blka, blka, len(raws[2]))]
+    head = MAGIC_M1 + b''.join(struct.pack('<3I', *e) for e in ents)
+    img[m1at[0] - BASE:room - BASE] = ((head + s2 + s3).ljust(m1code - m1at[0], b'\xff') + code).ljust(len(raws[0]), b'\xff')
+    img[m1at[1] - BASE:m1at[1] - BASE + len(raws[1])] = b'\xff' * len(raws[1])
+    aend = (blka + len(sa) + 3) & ~3
+    img[blka - BASE:blka - BASE + len(raws[2])] = sa.ljust(len(raws[2]), b'\xff')
+    # core 0: dspzip's c_d0up sends every block but mode 0's by its last bl to the stock sender
+    d0up, dz = (int(report['core0']['labels'][k], 16) for k in ('c_d0up', 'c_dz'))
+    def bls(lo, hi, to):
+        out = []
+        for x in range(lo, hi, 2):
+            h1, h2 = struct.unpack_from('<HH', img, x - BASE)
+            if h1 & 0xF800 == 0xF000 and h2 & 0xD000 == 0xD000 and rhbuild.bl_target(img, x) == to:
+                out.append(x)
+        return out
+    sends = bls(d0up, dz, SEND)
+    assert len(sends) == 2
+    rhbuild.patch(img, sends[-1], f'bl #{SEND:#x}', bl(sends[-1], labels['c_m1_core0']))
+    # core 1: pitchmod's c_d1up sends its mode 0 block by dsppack's sender, then block A by the stock sender
+    d1up = int(pm['labels']['c_d1up'], 16)
+    assert rhbuild.bl_target(img, d1up + 4) == L['c_hz_core1']
+    rhbuild.patch(img, d1up + 4, f"bl #{L['c_hz_core1']:#x}", bl(d1up + 4, labels['c_m1_core1']))
+    first = bls(d1up + 8, int(pm['blk_a'], 16), SEND)[0]
+    rhbuild.patch(img, first, f'bl #{SEND:#x}', bl(first, labels['c_m1_core1']))
+    holes = [(m1end, room), (m1at[1], (m1at[1] + len(raws[1])) & ~3), (aend, (blka + len(raws[2])) & ~3)]
+    assert [late_raw(img, e[0]) for e in ents] == raws
+    d['labels'].update({k: hex(v) for k, v in labels.items()})
+    d['holes'] += [[hex(a), hex(b), b - a] for a, b in holes]
+    d['hole_bytes'] += sum(b - a for a, b in holes)
+    d['late'] = dict(code_bytes=len(code), blocks=[dict(block=hex(e[0]), raw_bytes=len(r), packed_bytes=len(s))
+                                                   for e, r, s in zip(ents, raws, (s2, s3, sa))],
+                     holes=[[hex(a), hex(b), b - a] for a, b in holes])
 
 
 def unpack(bits_, tab, doff, size):
