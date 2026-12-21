@@ -24,7 +24,7 @@ Rhythm Plus is a work in progress.
 
 - **Stable build (A367):** tested on the device. Use this one to make music.
 - **In-development build:** the newest features, when the app offers one. It can have bugs.
-- **The [manual](manual/rhythm_plus_manual.pdf)** is a work in progress too. Some pages and drawings do not show the newest build yet.
+- **The [manual](https://mefisme.github.io/rhythm-plus/manual/)** ([PDF](manual/rhythm_plus_manual.pdf)) is a work in progress too. Some pages and drawings do not show the newest build yet.
 
 ## Risks
 
@@ -54,7 +54,7 @@ Then:
 5. **Connect.** Connect the Circuit Rhythm over USB and turn it on. Close Novation Components. Press **Connect**, and allow MIDI access if the browser asks.
 6. **Install.** Press **Install**. When the app asks, press **Play** on the Circuit Rhythm. Do not disconnect it until it starts again.
 
-Next, read the [manual](manual/rhythm_plus_manual.pdf).
+Next, read the [manual](https://mefisme.github.io/rhythm-plus/manual/).
 
 **Update:** do the same steps with the new build.
 

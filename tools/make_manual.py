@@ -1,4 +1,4 @@
-"""Writes manual/rhythm_plus_manual.html: the Rhythm Plus user manual (A4 pages, drawings of the unit's top panel).
+"""Writes manual/rhythm_plus_manual.html and docs/manual/index.html (GitHub Pages): the Rhythm Plus user manual (A4 pages, drawings of the unit's top panel).
 Print it to PDF with:  chrome --headless --no-pdf-header-footer --generate-pdf-document-outline --print-to-pdf=manual/rhythm_plus_manual.pdf manual/rhythm_plus_manual.html"""
 import json
 import re
@@ -7,6 +7,7 @@ from pathlib import Path
 
 FIRMWARE = "A367"
 OUT = Path(__file__).resolve().parents[1] / "manual" / "rhythm_plus_manual.html"
+SITE = Path(__file__).resolve().parents[1] / "docs" / "manual" / "index.html"
 
 GRAD = ["ffc866", "ffd966", "fff766", "e5ff66", "c7ff66", "a6ff66", "87ff66", "66ff66"]   # the probability page's colours
 TRK = ["ff4e13", "ffff19", "9865ff", "00ffb5", "c63ac6", "3db24f", "1a47ff", "ff4c7b"]    # tracks 1-8
@@ -1674,6 +1675,8 @@ straight one: 1/8D is 1/8 + 1/16. Each Grid FX pad keeps its own setting, and th
             'family=Source+Sans+3:wght@400;600&display=swap">')
     html = f'<!doctype html><html lang="en"><head><meta charset="utf-8">{head}<style>{CSS}</style></head><body>{"".join(pages)}</body></html>'
     OUT.write_text(html, encoding="utf-8")
+    SITE.parent.mkdir(exist_ok=True)
+    SITE.write_text(html, encoding="utf-8")
     return OUT
 
 
