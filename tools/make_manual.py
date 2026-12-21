@@ -454,7 +454,7 @@ figcaption { font-size: 9pt; color: var(--muted); margin-top: 1.5mm; }
 .cover .mast { background: #18181b; color: #fff; margin: -15mm -17mm 6mm; padding: 14mm 17mm 9mm; }
 .cover .mast .eyebrow { color: #8be0c4; }
 .cover .mast p { color: #c9c9d0; font-size: 12pt; }
-.toc { list-style: none; padding: 0; margin: 3mm 0; } .toc li { display: flex; justify-content: space-between; border-bottom: 1px dotted var(--line); padding: .4mm 0; }
+.toc { list-style: none; padding: 0; margin: 3mm 0; } .toc li { display: flex; justify-content: space-between; border-bottom: 1px dotted var(--line); padding: 0; font-size: 9.5pt; line-height: 1.35; }
 svg .lg { font: 600 11.5px var(--body); fill: #232326; text-anchor: middle; }
 svg .bt { font: 600 12px var(--body); text-anchor: middle; }
 svg .bb { font: 700 18px var(--body); text-anchor: middle; }
@@ -475,7 +475,7 @@ def build():
 <div class="mast"><div class="eyebrow">Rhythm Plus firmware {FIRMWARE} · Circuit Rhythm</div>
 <h1>Rhythm Plus User Manual</h1>
 <p>Pattern and Step Mutate, the Track Parameter Editor with Granular, Filter, Pitch and Extras, time stretch, Grid FX sends,
-the FX track, the scrub, copying, MIDI Merge, quantize, undo and the looper.</p></div>
+the FX track, the scrub, copying, MIDI Merge, quantize, undo, the looper, note scales and dotted lengths.</p></div>
 <h3>Contents</h3>
 <ul class="toc">
 <li><span>Start here: back up, install, how to read this manual</span><span>@S@</span></li>
