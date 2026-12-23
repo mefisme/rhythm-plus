@@ -23,7 +23,7 @@ Rhythm Plus is not affiliated with Novation or Focusrite. Novation and Focusrite
 
 Rhythm Plus is a work in progress.
 
-- **Stable build (A376):** tested on the device. Use this one to make music.
+- **Stable build (A376):** tested on the device. Use this one to make music. See [what is new](CHANGELOG.md).
 - **In-development build:** the newest features, when the app offers one. It can have bugs.
 - **The [manual](https://mefisme.github.io/rhythm-plus/manual/)** ([PDF](https://mefisme.github.io/rhythm-plus/manual/rhythm_plus_manual.pdf)) is a work in progress too. Some pages and drawings do not show the newest build yet.
 
