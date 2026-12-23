@@ -216,6 +216,10 @@ uint32_t c_gr_owner_packet(const GOwner *owner,uint32_t *packet,
                            uint32_t context,uint32_t active) {
     uint32_t word=packet[0],value=packet[1];
     const GTrack *state=&owner->track[word&7];
+#ifdef G_QUIET_CHOKE
+    /* A mode change waits for its own stop: the choke before a note that is held back must not start that stop again. */
+    if(state->phase==G_QUIET && context==G_PACKET_PRECHOKE) return 0;
+#endif
     if(state->phase && state->phase!=G_PASSHELD &&
        ((word&0xf00000)==0x900000 || (word&0xf00000)==0xa00000)) return 0;
     if(state->mode!=G_TEXTURE || state->phase || context==G_PACKET_START) return 1;
@@ -1551,6 +1555,10 @@ uint32_t c_gr_runtime_message(GRuntime *state,uint32_t *packet,uint32_t caller) 
     if(accepted) {
         if(command==0x800000 && packet[1]==3) state->running&=~(1u<<track);
         if(command==0x900000 && (packet[0]&0xf00000)==0x900000) {
+#ifdef G_DRONE_LEVEL
+            /* A step can start the drone before the frame sees Play: it starts at gr_texture_start's level, not the step's. */
+            if(owner->mode==G_TEXTURE && !owner->phase && !(owner->settings&2) && gr_playing_now()) packet[0]|=0x7f00;
+#endif
             state->running|=1u<<track;
             if(state->tail&(1u<<track)) { state->tail&=~(1u<<track);state->dirty|=1u<<track; }
         }

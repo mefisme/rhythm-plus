@@ -3,6 +3,7 @@ Install after loopers.py: its pad and light entries come in front of the looper'
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -35,10 +36,11 @@ def install(img, report, base_addr):
     code_at = dict(GET=0x0803FC58, CHROMATIC=CHROMATIC, REBUILD=REBUILD, RRT=lab("rhrec", "c_rrt"), CIOK=lab("countin", "c_ciok"),
                    SCL=lab("tmenu", "c_tmscl"), **prev)
     base_addr = (base_addr + 3) & ~3
+    arp = os.environ.get("RH_ARP") == "1"
     key = "c_sm_key" in report["stepmut"]["labels"]
-    defs = dict(BLK_OFF=BLK_OFF, STATE=STATE, TPE_OPEN=int(report["tmenu"]["slot"], 16) + T.O_OPEN, **({"KEY": 1} if key else {}))
+    defs = dict(BLK_OFF=BLK_OFF, STATE=STATE, TPE_OPEN=int(report["tmenu"]["slot"], 16) + T.O_OPEN, **({"KEY": 1} if key else {}), **({"ARP": 1} if arp else {}))
     code, labels = compile_c(base_addr, defs, src=ROOT / "modules" / "scales.c", name="scales", prefix="c_sc_",
-                             need=LABELS + (("c_sc_key",) if key else ()), code_at=code_at)
+                             need=LABELS + (("c_sc_key",) if key else ()) + (("c_sc_lamp",) if arp else ()), code_at=code_at)
     assert base_addr >= rhbuild.BASE + len(img)
     img += b"\xff" * (base_addr - rhbuild.BASE - len(img)) + code
     img += b"\xff" * (-len(img) % 4)

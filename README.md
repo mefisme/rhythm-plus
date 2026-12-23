@@ -16,13 +16,14 @@ Rhythm Plus is not affiliated with Novation or Focusrite. Novation and Focusrite
 - **Control every track.** See and change all of a track's sound settings in one view, step by step.
 - **Loop and layer.** Record loops from the inputs on looper tracks and overdub on them. Undo and redo pattern changes.
 - **Stay in key.** Pick a scale for the project in the Note View. Step Mutate keeps its notes in the scale.
+- **Play arpeggios.** Hold a chord in the Note View and the arpeggiator plays its notes in time with the beat. It records on the steps.
 - **Play dotted.** Beat Repeat and Gater have dotted lengths next to straight and triplet.
 
 ## Status
 
 Rhythm Plus is a work in progress.
 
-- **Stable build (A367):** tested on the device. Use this one to make music.
+- **Stable build (A376):** tested on the device. Use this one to make music.
 - **In-development build:** the newest features, when the app offers one. It can have bugs.
 - **The [manual](https://mefisme.github.io/rhythm-plus/manual/)** ([PDF](https://mefisme.github.io/rhythm-plus/manual/rhythm_plus_manual.pdf)) is a work in progress too. Some pages and drawings do not show the newest build yet.
 
@@ -109,10 +110,10 @@ You need Python 3.10 or newer and git.
 3. Build a version:
 
    ```bash
-   .venv/Scripts/python builds/build_a367.py
+   .venv/Scripts/python builds/build_a376.py
    ```
 
-   The result is in `firmware/a367/`: `rhythmplus-A367.syx` (to send), `.bin` and `manifest.json`. The build is reproducible: the manifest records the SHA-256 of the result.
+   The result is in `firmware/a376/`: `rhythmplus-A376.syx` (to send), `.bin` and `manifest.json`. The build is reproducible: the manifest records the SHA-256 of the result.
 
    Some modules are C. They need zig 0.13: set `RH_ZIG` to the path of `zig.exe` (default `buildtmp/zig-toolchain/ziglang/zig.exe`). The DSP code needs `DSPTOOL` (see [Tests](#tests)).
 
@@ -133,7 +134,7 @@ The tests run the firmware in an emulator. They need:
 - A RAM dump of a Circuit Rhythm at `remix/stock/rhythm-ram-frd1-synced.bin`.
 
 ```bash
-DSPTOOL=PATH/TO/dsptool PYTHON=.venv/Scripts/python bash tests/run_all.sh a367
+DSPTOOL=PATH/TO/dsptool PYTHON=.venv/Scripts/python bash tests/run_all.sh a376
 ```
 
 #### Update Circuit Remix's tools

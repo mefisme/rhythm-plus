@@ -9,7 +9,7 @@ import subprocess
 from html import escape
 from pathlib import Path
 
-FIRMWARE = "A367"
+FIRMWARE = "A376"
 OUT = Path(__file__).resolve().parents[1] / "manual" / "rhythm_plus_manual.html"
 SITE = Path(__file__).resolve().parents[1] / "docs" / "manual" / "index.html"
 PDF = OUT.with_suffix(".pdf")
@@ -439,6 +439,8 @@ table { width: 100%; border-collapse: collapse; margin: 1.5mm 0 3mm; font-size: 
 th { text-align: left; font-family: var(--head); font-weight: 600; background: var(--band); border-bottom: 1.5px solid var(--ink); padding: 1.3mm 2mm; }
 td { border-bottom: 1px solid var(--line); padding: 1.2mm 2mm; vertical-align: top; }
 td:first-child { white-space: nowrap; }
+.snug td, .snug th { padding-top: .9mm; padding-bottom: .9mm; } .snug p { margin-top: 0; }
+.gloss { font-size: 8.8pt; } .page .gloss td { padding-top: .55mm; padding-bottom: .55mm; line-height: 1.3; }
 kbd { font-family: var(--head); font-size: 9pt; font-weight: 600; border: 1px solid #9a9aa2; border-bottom-width: 2px; border-radius: 3px;
   padding: 0 1.4mm; background: #fafafa; white-space: nowrap; }
 figure { margin: 3mm 0 4mm; } figure svg { display: block; max-width: 100%; height: auto; }
@@ -516,6 +518,7 @@ def build():
 <li><span>25 · The looper</span><span>@25@</span></li>
 <li><span>26 · Note scales</span><span>@26@</span></li>
 <li><span>27 · Dotted Beat Repeat and Gater</span><span>@27@</span></li>
+<li><span>28 · The arpeggiator</span><span>@28@</span></li>
 <li><span>Help: problems and fixes</span><span>@H@</span></li>
 </ul>
 <div class="note">Rhythm Plus saves some project settings in a small RP_ file next to the project, in the pack's Sessions folder:
@@ -550,8 +553,9 @@ Connect over USB to back up from the unit. Restore puts a backup back on the car
     pages.append(page(f"""
 <div class="eyebrow">Glossary</div><h2>Words in this manual</h2>
 {table(["Word", "Meaning"], [
+        ["Arpeggiator", "Plays the keys that you hold one after the other, in time (chapter 28)."],
         ["Assignments", "On the Granular, Filter, Pitch and Extras pages: where a control gets an automation lane (chapter 11)."],
-        ["Dotted", "A note length one and a half times as long: 1/8D is 1/8 + 1/16. A Beat Repeat or Gater length (chapter 27)."],
+        ["Dotted", "A note length one and a half times as long: 1/8D is 1/8 + 1/16. A Beat Repeat, Gater (chapter 27) or arpeggiator (chapter 28) length."],
         ["Duplicate a track", f"{DU} + track buttons: one track becomes a full copy of another (chapter 17)."],
         ["Extras", "The page with Ring Mod and Scan (chapter 15)."],
         ["Filter (MIDI)", "A Thru jack mode: MIDI In, without the channels that the unit listens on (chapter 22)."],
@@ -840,7 +844,7 @@ from the pattern's start step to its end step, so it works the same for 16 or 32
         [f'<span class="sw" style="background:{lit(GREEN, 0.4)}"></span> Dim green', f"In a track's view with {SH} held: a tap mutates."],
         [f'<span class="sw" style="background:{lit(GREEN)}"></span> Full green', f"{SH} + {DU} is down."],
         [f'<span class="sw" style="background:{lit(GREEN, 0.6)}"></span> Green, pulsing', "The Step Mutate settings page is open."],
-        ["Its normal light", "All the track's targets are off: a tap does nothing."]])}"""))
+        ["Its normal light", "All the track's targets are off: a tap does nothing."]])}""", "snug"))
 
     sm = [
         ["Note", "1", "Amount", "Range: Any, 12, 7, 3 semitones", "Direction: Up, Down, Both", "Off; Some, 3, Both"],
@@ -1140,7 +1144,7 @@ changes later, the sample stretches with it. The chosen length is bright and the
 would have to play more than 4 times slower or faster. The pads show this as soon as you choose the sample. A flipped step's sample gets the same length.
 In Loop mode the stretched sample loops; in One Shot mode it plays
 one time; in Gated mode it stops at the end of the note. Each track keeps its own settings, and the project saves them.</p>
-"""))
+""", "snug"))
 
     pages.append(page(f"""
 <div class="eyebrow">Chapter 16, continued</div><h2>Stretch while playing, and Granular tracks</h2>
@@ -1549,7 +1553,7 @@ the project saves the rest. You can have more than one looper track. It records 
         ["Track color", "Dim: full. Bright: plays. Pulses: will only play."],
         ["Track color and red in turn", "Overdub: each thing you play goes into the loop."],
         [f'<span class="sw" style="background:{lit(RED)}"></span> Red, three flashes', "Not possible: another loop records, or no empty sample slot, or no sample time."]])}
-"""))
+""", "snug"))
 
     pages.append(page(f"""
 <div class="eyebrow">Chapter 25, continued</div><h2>Overdub</h2>
@@ -1582,7 +1586,7 @@ the last loop before the overdub for this, and each loop that a saved project pl
         ["Press Stop later", "The overdub ends. The layers of the finished rounds stay, and also what the last round got."]])}
 <div class="note">Each overdub needs one empty sample slot. After a recording, an overdub that you tap waits until the card has saved the sample.
 The pad pulses for that time. Overdub uses the sample at its own speed and from its start: Pitch, Reverse, Granular and time stretch change what you hear,
-not what the new loop gets.</div>"""))
+not what the new loop gets.</div>""", "snug"))
 
     pages.append(page(f"""
 <div class="eyebrow">Chapter 25, continued</div><h2>More about the looper</h2>
@@ -1613,7 +1617,7 @@ same number of bars (chapter 16).</div>
 The longest sample is 32 seconds: 8 bars at 60 BPM. At a slower tempo the loop keeps the full bars that fit. Undo does not bring back a deleted sample.
 After you delete a loop, save the project: the saved one still looks for the sample. If you saved a copy of
 the project, its loops use the same samples: a deleted loop is silent there too. The FX track
-cannot be a looper. Clear + the track's button turns the looper off: its loops still play.</div>"""))
+cannot be a looper. Clear + the track's button turns the looper off: its loops still play.</div>""", "snug"))
 
     pages.append(page(f"""
 <div class="eyebrow">Chapter 26</div><h2>Note scales</h2>
@@ -1624,7 +1628,8 @@ cannot be a looper. Clear + the track's button turns the looper off: its loops s
 <li>Press {SH} + {key('Note')} again. The pads show the scale page, and {key('Note')} lights pink.</li>
 <li>Tap a key on pads 1-16 to choose the root note. These pads are one piano octave.</li>
 <li>Tap one of pads 17-32 to choose the scale.</li>
-<li>Press {SH} + {key('Note')} again, or leave the view, to close the page. The pads play the scale.</li></ol>
+<li>Press {SH} + {key('Note')} two more times, or leave the view, to close the page. The first press opens the arpeggiator's page (chapter 28).
+The pads play the scale.</li></ol>
 {figure(scales(), "The scale page: root D and Natural Minor are white. Blue keys are in the scale, dim blue keys are not.")}
 {table(["Pad", "Scale", "Pad", "Scale"], [
         ["17", "Natural Minor", "25", "Blues"], ["18", "Major", "26", "Minor Pentatonic"], ["19", "Dorian", "27", "Hungarian Minor"],
@@ -1634,7 +1639,7 @@ cannot be a looper. Clear + the track's button turns the looper off: its loops s
 <p>Each row is one octave: the notes of the scale from the root, then the root of the next octave. A scale with fewer than 7 notes leaves the
 last pads of each row dark. The root notes are brighter, as the C notes are in the piano layout. {UP} and {DN} move one octave. With root C, the bottom-left pad plays the sample at its own pitch.</p>
 <div class="note">Chromatic keeps the piano layout with C at the bottom left, whatever the root. A new scale changes only the pads: the notes
-in the steps stay as they are. Tracks in Slice mode keep their slices. MIDI notes are not changed. Step Mutate moves notes only to notes of the scale (chapter 8).</div>"""))
+in the steps stay as they are. Tracks in Slice mode keep their slices. MIDI notes are not changed. Step Mutate moves notes only to notes of the scale (chapter 8).</div>""", "snug"))
 
     pages.append(page(f"""
 <div class="eyebrow">Chapter 27</div><h2>Dotted Beat Repeat and Gater</h2>
@@ -1654,6 +1659,40 @@ straight one: 1/8D is 1/8 + 1/16. Each Grid FX pad keeps its own setting, and th
         ["Dotted", "Bright", "1/8D, 1/16D, 1/32D, 1/64 (no dotted 1/64)", "1 barD, 1/2D, 1/4D, 1/8D, 1/16D, 1/32D"]])}
 <p>The lengths are in the order of knob 1, from left to right. A dotted Gater starts again in time every 6 bars, so it stays on the beat.</p>
 <div class="note">A project with dotted pads, loaded with firmware that has no dotted lengths, plays those pads at other lengths.</div>"""))
+
+    pages.append(page(f"""
+<div class="eyebrow">Chapter 28</div><h2>The arpeggiator</h2>
+<p class="use">Use it to turn a few held keys into a moving line, and to record that line on the steps.</p>
+<p>While the unit plays, it plays the keys that you hold in the Note View one after the other, in time with the clock. Each track has its own settings, and the
+project saves them.</p>
+<ol class="steps">
+<li>Select a track and open the expanded Note View: {SH} + {key('Note')}.</li>
+<li>Press {SH} + {key('Note')} two more times: the scale page, then the arpeggiator's page. {key('Note')} lights yellow. All the pads are still keys.</li>
+<li>Turn K1 to the right to choose a speed.</li>
+<li>Hold up to 8 keys. The held keys light yellow, and the one that sounds is white.</li>
+<li>Press {SH} + {key('Note')} again to close the page. The arpeggiator stays on, in both Note Views.</li></ol>
+{table(["Knob", "Setting", "Values, left to right"], [
+        ["K1", "Speed", "Off, 1/4, 1/8, 1/16, 1/32"],
+        ["K2", "Mode", "Up, down, up and down, as played, random, outside in (lowest, highest, next lowest)"],
+        ["K3", "Kind", "Straight, triplet, dotted (no dotted 1/32: it plays straight)"],
+        ["K4", "Octaves", "1, 2, 3, 4"],
+        ["K5", "Note length", "1/8, 1/4, 1/2, 3/4 or all of the time to the next note"],
+        ["K6", "Latch", "Off, on"]])}
+<p>A knob that you turn shows its value on pads 1-16 for a moment: the bright pad is the value. The pads still play. K7 and K8 do nothing.
+Note length works on tracks in Gated or Loop mode: a One Shot sample always plays to its end. A Granular track in Textured mode
+also plays on while the unit plays.</p>
+<h3>Play it</h3>
+{table(["You do", "Result"], [
+        ["Hold one key", "The note repeats."],
+        ["Hold keys while the unit plays", "The notes start on the beat's grid, at the speed of K1."],
+        ["Hold keys while the unit is stopped", "The keys play as normal. The arpeggiator starts with them when you press Play."],
+        ["Press Play", "It starts from its first note, on step 1. With the count-in on, it is silent until step 1."],
+        ["Let go of the keys with Latch on", "It plays on. The next key starts a new chord. Latch off ends it."],
+        ["Press Stop with Latch on", "It is silent. Press Play and the same chord plays again."],
+        ["Mute the track", "Keys that you hold still sound and record. With Latch on and no keys held, it is silent but keeps its place: Mute off brings it back on the beat."],
+        ["Record on, unit playing", "The notes go on the steps, with their lengths. Undo takes them back (chapter 24)."]])}
+<div class="note">A step holds one note. At 1/32, Record puts two hits with the same note on a step. The track's pattern and the arpeggiator play the same voice, so a new
+note from one ends the note of the other. Hold a step to put a key on it, as normal. Keys from MIDI In play as normal, without the arpeggiator.</div>"""))
 
     pages.append(page(f"""
 <div class="eyebrow">Help</div><h2>Problems and fixes</h2>

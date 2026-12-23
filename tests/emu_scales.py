@@ -86,6 +86,8 @@ def main():
        "the open page: the root and the scale light brightest, pad 1 is dark")
     ok(o[10] > o[1] and o[11] > o[4] and o[8] == o[10], "keys in the scale (E, F, C) light brighter than keys not in it (C#, F#)")
     shift_note(U)
+    if REP.get("arp"):                      # the arpeggiator's page comes next
+        ok(b8(uc, OPEN) == 2, "Shift + Note again: the arpeggiator's page"); shift_note(U)
     o2 = out2(uc)
     ok(not is_open(uc) and (o2[9] != o[9] or o2[16] != o[16]), "Shift + Note again closes the page")
     ok(o[32 + NOTE] != o2[32 + NOTE] and o[32 + NOTE] >> 16 > o[32 + NOTE] >> 8 & 255, f"the Note button is pink on the page: {o[32 + NOTE]:#x}")

@@ -413,6 +413,11 @@ def items(source,latched_source=False,raw_output=None,grain_cap=None,tab_at=None
         f'move x:(r2+${G.G_IL:x}),a','lsr #19,a','move a1,x0',
         'add x0,b','move y1,a','add b,a','neg b','add #>$4,b',
         'move #>$100,x0','cmp x0,b','tgt x0,b']
+    if os.environ.get('RH_GRANULAR_START_GUARD')=='1':
+        # A reversed grain that a pitch rise takes far below the sample's start: silence, inside the block's own words.
+        at=result.index('move a1,n5',result.index(('label','g_gcp')))
+        assert result[at-1]=='neg a'
+        result[at:at]=[f'move #>${G.LB_N:x},x1','cmp x1,a','tgt x1,a']
     # Native reverse maps the grain's position through the region as well as
     # reversing its direction. Grain-level reverse chance remains independent.
     at=result.index(f'move b1,x:(r7+${G.V_SPR:x})',result.index(('label','g_sc1')))+1

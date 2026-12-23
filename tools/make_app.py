@@ -28,9 +28,9 @@ SITE = HERE / "docs" / "index.html"
 # Keep the stable entry. When an in-development build passes hardware testing,
 # replace the previous in-development entry with the new baseline.
 BUILDS = (
-    ("A367", "stable", HERE / "firmware" / "a367",
-     "Páginas Filter, Pitch y Extras en el editor de parámetros de pista. MIDI Merge. Cuantizar el patrón. Scrub con cues. Deshacer y rehacer. Duplicar una pista completa. Pistas de looper con overdub. Escalas en la vista Note: Step Mutate deja las notas en la escala. Beat Repeat y Gater con valores con puntillo. Los ajustes del pack interno se guardan en la tarjeta SD.",
-     "Filter, Pitch and Extras pages in the Track Parameter Editor. MIDI Merge. Pattern quantize. Cue scrub. Undo and redo. Duplicate a whole track. Looper tracks with overdub. Note scales in the Note View: Step Mutate keeps notes in the scale. Dotted Beat Repeat and Gater lengths. Internal pack settings kept on the SD card."),
+    ("A376", "stable", HERE / "firmware" / "a376",
+     "Páginas Filter, Pitch y Extras en el editor de parámetros de pista. MIDI Merge. Cuantizar el patrón. Scrub con cues. Deshacer y rehacer. Duplicar una pista completa. Pistas de looper con overdub. Escalas en la vista Note: Step Mutate deja las notas en la escala. Arpegiador en la vista Note. Beat Repeat y Gater con valores con puntillo. Los ajustes del pack interno se guardan en la tarjeta SD.",
+     "Filter, Pitch and Extras pages in the Track Parameter Editor. MIDI Merge. Pattern quantize. Cue scrub. Undo and redo. Duplicate a whole track. Looper tracks with overdub. Note scales in the Note View: Step Mutate keeps notes in the scale. Arpeggiator in the Note View. Dotted Beat Repeat and Gater lengths. Internal pack settings kept on the SD card."),
 )
 
 INSTALLER = APP / "installer.js"

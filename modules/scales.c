@@ -46,7 +46,7 @@ extern u32 NEXT_BTN(u32, u32, u32, u32);
 #define CHROM 15                            /* the last scale: the stock's piano */
 #define DEFAULT (CHROM << 4)                /* root C */
 #define BUILT 0x5C000000u                   /* [STATE] = BUILT | the value the keyboards were last rebuilt for */
-#define OPEN (STATE + 4)                    /* 1 = the page is open */
+#define OPEN (STATE + 4)                    /* 1 = the page is open; 2 = the arpeggiator's (arp.c) */
 
 /* the 16 scales: bit i = i semitones over the root */
 static const unsigned short MASK[15] = {
@@ -135,14 +135,22 @@ void c_sc_build(u8 *kb)
 }
 
 NI static u32 wide(void) { return R32(CTRL + O_VIEW) == CONT && R8(CONT + O_MODE) == MODE_WIDE && !R8(TPE_OPEN); }
+#ifdef ARP
+static u32 page(void) { return R8(OPEN) == 1 && wide(); }
+#else
 static u32 page(void) { return R8(OPEN) && wide(); }
+#endif
 
 /* the button presses (ctrl, id): Shift + Note in the expanded Note View opens or closes the page */
 u32 c_sc_btn(u32 c, u32 id, u32 a2, u32 a3)
 {
     if (id != ID_NOTE || !CIOK() || !wide() || !item(R32(CTRL + O_SHIFT), 0))
         return NEXT_BTN(c, id, a2, a3);
+#ifdef ARP
+    R8(OPEN) = (u8)(R8(OPEN) < 2 ? R8(OPEN) + 1 : 0);
+#else
     R8(OPEN) ^= 1;
+#endif
     R32(CTRL + O_HELD) |= 1u << ID_NOTE;    /* the stock's release sees its press */
     return 0;
 }
@@ -160,7 +168,12 @@ u32 c_sc_pad(u32 c, u32 pad, u32 vel, u32 a3)
     return 0;
 }
 
+#ifdef ARP
+#define lamp c_sc_lamp                      /* arp.c uses it too */
+NI u32 lamp(u32 code, u32 lvl) { return SCL(R32(COLOURS + 4 * code), R32(GET(R32(CTRL + O_DIMS), 2)) >> 10 & 1 ? lvl * DIM_LEVEL >> 8 : lvl); }
+#else
 NI static u32 lamp(u32 code, u32 lvl) { return SCL(R32(COLOURS + 4 * code), R32(GET(R32(CTRL + O_DIMS), 2)) >> 10 & 1 ? lvl * DIM_LEVEL >> 8 : lvl); }
+#endif
 
 /* the lights (ctrl, out words, frame): a changed scale rebuilds the keyboards; the open page is drawn; it closes with the view */
 u32 c_sc_out(u32 c, u32 out, u32 frame, u32 a3)

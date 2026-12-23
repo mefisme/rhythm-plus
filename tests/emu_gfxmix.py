@@ -3221,6 +3221,9 @@ def main():
             ranges.append((start, start + layout['settings_itcm_bytes']))
     if R.get("cues"):
         ranges.append((int(R["cues"]["ram"], 16), int(R["cues"]["ram"], 16) + R["cues"].get("ram_len", 24)))
+    arp = ET.MAN['report'].get('arp')        # its knob entry heads the chain
+    if arp:
+        ranges.append((int(arp['state'], 16), int(arp['state'], 16) + arp['state_len']))
     unexpected = [a for a in low if not any(lo <= a < hi for lo, hi in ranges)]
     check("no unowned read below flash (a store followed one time too many)", not unexpected, [hex(a) for a in unexpected[:4]])
 

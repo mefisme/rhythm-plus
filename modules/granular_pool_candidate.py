@@ -4,6 +4,8 @@ Private working buffers are reused serially. Per-track controls, random state,
 grains, source bindings and restart serials are retained independently. This
 does not yet impose the final shared grain/CPU budget and is not flashable.
 """
+import os
+
 import core0
 import granular0 as G
 import granular_source_binding as B
@@ -14,7 +16,19 @@ import granular_snapshot_candidate as S
 AT,STATE,META,SAVE,TEMP=0x2b00,0x2400,0x2800,0x1f40,0x1fd0
 STATE_STRIDE,META_STRIDE=256,80
 GRAIN_META_WORDS=B.WORDS+G.MAXG
+# A grain's work grows with its pitch: above each speed (Q15, x1 = 0x8000) a track gets this many eighths of its grains.
+PITCH_CAPS=((0x12000,5),(0x1a666,4),(0x28000,2))
 HOST_CONTROL,HOST_SNAPSHOT,HOST_PARAMS,HOST_ALLOC=0x2b00,0x2b20,0x2b60,0x2be0
+
+
+def pitch_cap():
+    """TEMP + 1 = this track's grains: its share of the pool, less at a high pitch, rounded up."""
+    items=[f'move y:>${TEMP+2:x},a','add #>${caps:x},a','move a1,r0','nop','move p:(r0),x0',
+           f'move y:>${TEMP:x},a','asl #3,a,a',f'add #>${S.SNAPSHOT+6:x},a','move a1,r0','move #>$8,x1','move y:(r0),b']
+    for k,(speed,eighths) in enumerate(PITCH_CAPS):
+        items += [f'cmp #>${speed:x},b',('jcc','le','pitch_cap_set'),f'move #>${eighths:x},x1']
+    return items+[('label','pitch_cap_set'),'mpy x0,x1,a','move a0,a','add #>$e,a','asr #4,a,a',
+                  f'move a1,y:>${TEMP+1:x}']
 
 
 def code(bounded=True,host_mailbox=False,stretch_entry=None):
@@ -83,6 +97,9 @@ def code(bounded=True,host_mailbox=False,stretch_entry=None):
                       'asl #2,a,a','move a1,x0','asl #1,a,a','add x0,a',f'add #>${G.GR0:x},a','move a1,r0',
                       f'move #>${G.GW:x},n0','clr a','do b,${retire_end:x}',
                       'move a,x:(r0)+n0',('label','retire_end'),('label','retired')]
+    if bounded and os.environ.get('RH_GRANULAR_BUDGET')=='1':
+        at=items.index(('jcc','le','retired'))-4
+        items[at:at]=pitch_cap()
     if host_mailbox:
         items += [f'move #>${S.SNAPSHOT:x},r0',f'move #>${HOST_SNAPSHOT:x},r1',
                   'do #$8,${host_status_end:x}','move r1,r2','move y:(r0)+,x1',
